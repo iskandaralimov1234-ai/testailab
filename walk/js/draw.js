@@ -38,11 +38,12 @@ export function creature(g, d, X, Y, fam, view, { alpha = 1, dead = null, speed 
       const ex = x + e * r, ey = y - .14 * r, q = .13 * r;
       g.beginPath();
       if (dead === 'fell') { g.moveTo(ex - q, ey - q); g.lineTo(ex + q, ey + q); g.moveTo(ex + q, ey - q); g.lineTo(ex - q, ey + q); g.stroke(); }
+      else if (dead) { g.moveTo(ex - q, ey); g.lineTo(ex + q, ey); g.stroke(); }
       else { g.arc(ex, ey, q, 0, 7); g.fill(); }
     }
     g.beginPath();
     if (dead === 'fell') g.arc(x + .3 * r, y + .52 * r, .2 * r, Math.PI, 0);
-    else if (speed > 1) { g.arc(x + .3 * r, y + .28 * r, .24 * r, 0, Math.PI); g.fill(); }
+    else if (!dead && speed > 1) { g.arc(x + .3 * r, y + .28 * r, .24 * r, 0, Math.PI); g.fill(); }
     else g.arc(x + .3 * r, y + .26 * r, .2 * r, .3, Math.PI - .3);
     g.stroke();
   }

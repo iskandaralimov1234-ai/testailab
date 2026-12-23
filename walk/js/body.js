@@ -92,7 +92,7 @@ export class Walker {
 
   // один кадр: 1/60 секунды
   frame() {
-    if (this.dead && (this.dead !== 'fell' || this.limp++ > 100)) return; // выбывший ещё полторы секунды падает
+    if (this.dead && this.limp++ > 150) return; // забег окончен: мышцы выключены, тело падает
     const { N, B, len, im, jt, ea, eb, share } = this.P, J = jt.length / 3, { x, y, vx, vy, px, py, on, push, touch, ang, goal, rest, kp, kd, tmax, c } = this;
     const mu = c.ice ? .3 : 1.1, wind = c.wind ? -.8 * H : 0, hills = c.hills, top = mu / H;
     const alive = !this.dead;

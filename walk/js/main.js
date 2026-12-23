@@ -149,6 +149,10 @@ function render(dt) {
   } else {
     if (S.rivalWalker && vis(S.rivalWalker)) { const r = S.rivalWalker; creature(g, S.rival.design, r.x, r.y, FRIEND, view, { dead: r.dead, speed: r.vx[0] }); tag(r, S.rival.name || t.friend); }
     creature(g, evo.design, lead.x, lead.y, ME, view, { dead: lead.dead, speed: lead.vx[0], dots: true });
+    if (lead.dead) { // почему забег закончился
+      g.font = `600 ${Math.max(16, s * .15)}px Onest, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'bottom'; g.fillStyle = INK;
+      g.fillText(t.end[lead.dead], view.ox + lead.cx() * s, view.oy - (ground(S.cond, lead.cx()) + 2.05) * s);
+    }
     $('dist').textContent = `${num(lead.dist)} ${t.m}`;
   }
   if (bc.offsetWidth) { const [x, w, h] = fit(bc); brain(x, w, h, lead); }
@@ -163,12 +167,17 @@ function advance(dt) {
   if (document.querySelector('dialog[open]')) return;
   if (S.speed && !S.race) { S.wait -= dt * S.speed; if (!busy && (S.skip || S.wait <= 0)) { S.wait = PACE; learn(); } }
   if (S.speed) {
-    S.time += dt; acc += dt * 60 * S.speed; const end = performance.now() + 14;
+    // конец забега идёт в обычном темпе при любой скорости, чтобы падение было видно
+    const over = S.race ? S.race.every((r) => r.w.dead) : S.show.w.dead;
+    S.time += dt; acc += dt * 60 * (over ? 1 : S.speed); const end = performance.now() + 14;
     while (acc >= 1) {
       acc--;
-      if (S.race) { for (const r of S.race) r.w.frame(); if (S.race.every((r) => r.w.dead)) { if (!S.rest) { S.rest = 1; say('swin', [...S.race].sort((a, b) => b.w.dist - a.w.dist)[0].gen); } acc = 0; break; } }
-      else if (!S.show.w.dead || (S.rivalWalker && !S.rivalWalker.dead && S.show.w.dead !== 'fell')) { S.show.w.frame(); S.rivalWalker?.frame(); remark(S.show.w.dist); }
-      else { S.show.w.frame(); S.rivalWalker?.frame(); S.rest += 1 / 60; if (S.rest > .8 * Math.min(3, S.speed)) { show(); acc = 0; break; } }
+      if (S.race) { for (const r of S.race) r.w.frame(); if (!S.rest && S.race.every((r) => r.w.dead)) { S.rest = 1; acc = 0; say('swin', [...S.race].sort((a, b) => b.w.dist - a.w.dist)[0].gen); } }
+      else {
+        const was = S.show.w.dead; S.show.w.frame(); S.rivalWalker?.frame();
+        if (!S.show.w.dead) remark(S.show.w.dist); else if (!was) acc = 0;
+        else if ((S.rest += 1 / 60) > 2.2) { show(); acc = 0; break; }
+      }
       if (performance.now() > end) { acc = 0; break; }
     }
   }
