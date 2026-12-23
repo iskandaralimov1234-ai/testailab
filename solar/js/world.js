@@ -1,10 +1,22 @@
 // Сцена: Солнце, планеты, кольца, орбиты, пояс астероидов, комета, звёзды.
 import * as THREE from 'three';
 import { BODIES } from './data.js';
+import { TINY } from './tiny.js';
 import { EPOCH } from './moons-data.js';
 import { TAU, RAD, helio, orbitPoints, toScene, axis, moonAngles, squeeze } from './astro.js';
 
 const RELIEF = new Set(['mercury', 'moon', 'mars', 'io', 'europa', 'ganymede', 'callisto', 'pluto', 'halley']);
+const STRIP = 2 ** 19; // пикселей в одной полоске карты
+const USED = new Set(['earth-day', 'moon', 'mars', 'venus', 'mercury', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto', 'io', 'europa', 'ganymede', 'callisto', 'titan']); // нужны ещё для урока и плаката
+// Умеет ли браузер распаковывать картинку сразу перевёрнутой: старые Safari и Firefox это пропускают
+async function flipWorks() {
+  try {
+    const c = document.createElement('canvas'); c.width = 1; c.height = 2; const x = c.getContext('2d', { willReadFrequently: true });
+    x.fillStyle = '#f00'; x.fillRect(0, 0, 1, 1); x.fillStyle = '#00f'; x.fillRect(0, 1, 1, 1);
+    const b = await createImageBitmap(await new Promise((r) => c.toBlob(r)), { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+    x.drawImage(b, 0, 0); return x.getImageData(0, 0, 1, 1).data[2] > 200;
+  } catch { return false; }
+}
 const BIG = new Set(['mars.webp', 'moon.webp', 'jupiter.webp']); // для телефонов есть уменьшенные карты
 const plain = (hex) => { const c = new THREE.Color(hex).getHex(), t = new THREE.DataTexture(new Uint8Array([c >> 16, (c >> 8) & 255, c & 255, 255]), 1, 1); t.needsUpdate = true; return t; };
 const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
@@ -264,10 +276,13 @@ export class World {
     let done = 0;
     const tex = (this.tex = {});
     this.small = small; this.renderer = renderer;
-    const first = ['sky', 'clouds', 'earth-day', 'earth-night', 'earth-relief'];
-    await Promise.all(first.map(async (n) => { await this.fetchMap(n); onStep(++done / first.length); }));
+    this.pics = {}; this.jobs = [];
+    this.fast = await flipWorks();
+    // Начинаем с крошечных копий карт, они уже лежат в коде. Подробные догрузятся, пока человек летает
+    const names = Object.keys(TINY);
+    await Promise.all(names.map(async (n) => { tex[n] = await this.tiny(n); onStep(++done / names.length); }));
     this.sky = new THREE.Group();
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(1600, 48, 32), new THREE.ShaderMaterial({
+    const dome = this.dome = new THREE.Mesh(new THREE.SphereGeometry(1600, 48, 32), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: { map: { value: tex.sky } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
       fragmentShader: 'varying vec2 vUv; uniform sampler2D map; void main(){ gl_FragColor=vec4(pow(texture2D(map,vUv).rgb,vec3(3.6))*.95,1.); }',
@@ -310,23 +325,60 @@ export class World {
     }
   }
 
-  async fetchMap(name) {
-    const file = `${name}.webp`;
-    const t = await new THREE.TextureLoader().loadAsync(new URL(`../img/${this.small && BIG.has(file) ? `${name}-2k.webp` : file}`, import.meta.url).href);
-    t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8;
-    await Promise.race([t.image.decode?.().catch(() => {}), new Promise((r) => setTimeout(r, 1500))]); // распаковываем заранее, чтобы кадр не дёрнулся; в скрытой вкладке браузер с этим тянет, поэтому ждём недолго
-    this.renderer.initTexture(t);
-    return (this.tex[name] = t);
+  async tiny(name) {
+    const img = new Image(); img.src = `data:image/webp;base64,${TINY[name]}`;
+    await new Promise((ok, no) => { img.onload = ok; img.onerror = no; });
+    const t = new THREE.Texture(img); t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8; t.needsUpdate = true;
+    this.pics[name] = img; this.renderer.initTexture(t);
+    return t;
   }
 
-  // Остальные карты догружаются уже в полёте: по три сразу, выбранная цель вне очереди
+  // Подробная карта. Распаковывается в стороне и уходит в видеокарту полосками, по одной за кадр:
+  // целиком она останавливала бы игру на полсекунды
+  async fetchMap(name) {
+    const file = `${name}.webp`, url = new URL(`../img/${this.small && BIG.has(file) ? `${name}-2k.webp` : file}`, import.meta.url).href;
+    let t;
+    if (this.fast) {
+      const r = await fetch(url); if (!r.ok) throw new Error(`${r.status} ${name}`);
+      const raw = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }, bm = await createImageBitmap(await r.blob(), { ...raw, imageOrientation: 'flipY' });
+      const { width: w, height: h } = bm, rows = Math.max(32, Math.floor(STRIP / w));
+      if (USED.has(name)) this.pics[name] = await createImageBitmap(bm, { imageOrientation: 'flipY', resizeWidth: 1024, resizeHeight: 512, resizeQuality: 'medium' });
+      const parts = await Promise.all(Array.from({ length: Math.ceil(h / rows) }, (_, i) => createImageBitmap(bm, 0, i * rows, w, Math.min(rows, h - i * rows), raw)));
+      bm.close();
+      t = new THREE.DataTexture(null, w, h); t.source.dataReady = false; // пока только место в видеопамяти
+      t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
+      t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8; t.needsUpdate = true;
+      await new Promise((done) => this.jobs.push({ t, parts, rows, i: -1, done }));
+    } else {
+      t = await new THREE.TextureLoader().loadAsync(url); t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8;
+      this.pics[name] = t.image; this.renderer.initTexture(t);
+    }
+    this.tex[name] = t;
+    return t;
+  }
+  // Одна полоска за кадр
+  pump() {
+    const j = this.jobs[0]; if (!j) return;
+    if (j.i < 0) { this.renderer.initTexture(j.t); j.t.generateMipmaps = false; j.i = 0; return; }
+    const s = new THREE.Texture(j.parts[j.i]); s.flipY = false;
+    if (j.i === j.parts.length - 1) j.t.generateMipmaps = true;
+    this.renderer.copyTextureToTexture(s, j.t, null, this.at2 = (this.at2 ?? new THREE.Vector2()).set(0, j.i * j.rows));
+    j.parts[j.i].close();
+    if (++j.i === j.parts.length) { this.jobs.shift(); j.done(); }
+  }
+
+  // Подробные карты: сначала Земля и небо, потом остальные; по три сразу, выбранная цель вне очереди
   loadRest() {
-    this.queue = ['moon', 'mars', 'venus', 'mercury', 'jupiter', 'saturn', 'io', 'europa', 'ganymede', 'callisto', 'titan', 'uranus', 'neptune', 'pluto', 'halley'];
-    const one = async (id, n = 0) => {
-      try {
-        const u = this.byId[id].mesh.material.uniforms, [map, relief] = await Promise.all([this.fetchMap(id), RELIEF.has(id) ? this.fetchMap(`${id}-relief`) : null]);
-        u.map.value = map; if (relief) u.relief.value = relief;
-      } catch { if (n < 4) { await new Promise((r) => setTimeout(r, 1500 * (n + 1))); return one(id, n + 1); } }
+    this.queue = ['earth', 'sky', 'moon', 'mars', 'venus', 'mercury', 'jupiter', 'saturn', 'io', 'europa', 'ganymede', 'callisto', 'titan', 'uranus', 'neptune', 'pluto', 'halley'];
+    const put = async (u, name, n = 0) => {
+      try { const old = u.value, t = await this.fetchMap(name); u.value = t; old?.dispose(); }
+      catch { if (n < 4) { await new Promise((r) => setTimeout(r, 1500 * (n + 1))); return put(u, name, n + 1); } }
+    };
+    const one = async (id) => {
+      if (id === 'sky') return put(this.dome.material.uniforms.map, 'sky');
+      const u = this.byId[id].mesh.material.uniforms;
+      if (id === 'earth') return Promise.all([put(u.map, 'earth-day'), put(u.clouds, 'clouds'), put(u.relief, 'earth-relief'), put(u.night, 'earth-night')]);
+      return Promise.all([put(u.map, id), RELIEF.has(id) ? put(u.relief, `${id}-relief`) : null]);
     };
     const worker = async () => { while (this.queue.length) await one(this.queue.shift()); };
     return (this.loaded = Promise.all([worker(), worker(), worker()]));
@@ -357,7 +409,7 @@ export class World {
       bump: { value: { earth: 5, europa: 2.5, io: 2.5 }[b.id] ?? 4.2 },
     };
     const defines = {}, { tex } = this;
-    u.map = { value: b.id === 'earth' ? tex['earth-day'] : plain(b.color) };
+    u.map = { value: tex[b.id === 'earth' ? 'earth-day' : b.id] ?? plain(b.color) };
     if (RELIEF.has(b.id) || b.id === 'earth') { u.relief = { value: tex[`${b.id}-relief`] ?? plain('#808080') }; defines.RELIEF = 1; }
     if (b.id === 'earth') { u.night = { value: tex['earth-night'] }; u.clouds = { value: tex.clouds }; defines.EARTH = 1; }
     if (b.ring) defines.RINGS = 1;

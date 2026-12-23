@@ -60,6 +60,9 @@ const facts = (km, est, year, a, days) => [
 
 // Во сколько раз уменьшить корабль рядом с маленьким спутником: иначе он крупнее самого спутника
 const SMALL = 0.12;
+// Спутники мельче 10 км в поперечнике видны, только если их выбрали или попросили показать всех. Исключение — двое со своей историей
+export const TINY_KM = 5;
+const STORY = ['daphnis', 'valetudo'];
 export const shrink = (b) => (b.small ? clamp(b.R / SMALL, 0.0012, 1) : 1);
 
 const LINE_VERT = `attribute vec3 tint; attribute float own, lit; uniform float fam, cam; varying vec3 c;
@@ -68,8 +71,9 @@ const LINE_VERT = `attribute vec3 tint; attribute float own, lit; uniform float 
 export class Moons {
   constructor(scene, world) {
     this.scene = scene; this.world = world; this.list = []; this.fams = []; this.shown = []; this.close = null; this.years = {};
+    this.whole = null; // планета, у которой попросили показать все орбиты
     for (const [pid, rows] of Object.entries(MOONS)) {
-      const fam = { id: pid, planet: world.byId[pid], list: [], ids: [], on: 0, idle: true };
+      const fam = { id: pid, planet: world.byId[pid], list: [], ids: [], on: 0, all: 0, idle: true };
       this.fams.push(fam);
       for (const row of rows) {
         const [en, km, est, year, a, days, , i] = row, id = idOf(en), track = new Track(row);
@@ -78,7 +82,7 @@ export class Moons {
         if (big) { big.track = track; big.orbit.r = track.a; big.orbit.period = days; continue; } // Ио, Титан и другие уже есть в игре
         const regular = i < 30 && a < TRUE_KM * 1.8 && track.e < 0.2;
         const b = {
-          id, en, km: km ?? 0.15, est: est || !km, unknown: !km, year, small: true, parent: pid, regular, far: !regular && id !== 'triton' && id !== 'nereid', retro: i > 90, named: !en.startsWith('S/'),
+          id, en, km: km ?? 0.15, tiny: (km ?? 0) < TINY_KM && !STORY.includes(id), est: est || !km, unknown: !km, year, small: true, parent: pid, regular, far: !regular && id !== 'triton' && id !== 'nereid', retro: i > 90, named: !en.startsWith('S/'),
           R: (km ?? 0.15) * UNIT, orbit: { r: track.a, period: days }, track, facts: facts(km, est, year, a, days), family: fam,
           color: i > 90 ? '#ffab73' : regular ? '#d9dbe0' : '#8fbcff',
           au: [0, 0, 0], pos: new THREE.Vector3(), rel: new THREE.Vector3(), delta: new THREE.Vector3(), long: null, spinA: null,
@@ -99,7 +103,7 @@ export class Moons {
       const n = f.list.length, g = new THREE.BufferGeometry(), tint = [], own = [], rad = [], lum = [], c = new THREE.Color();
       for (const b of f.list) {
         c.set(b.color).toArray(tint, tint.length); own.push(b.orbit.r > EDGE ? pull(b.orbit.r) : b.orbit.r); rad.push(b.R);
-        lum.push(clamp(0.42 + Math.log10(b.km + 1) * 0.3, 0.45, 1.3));
+        lum.push(b.lum = clamp(0.42 + Math.log10(b.km + 1) * 0.3, 0.45, 1.3));
       }
       for (const [name, arr, k] of [['position', new Float32Array(n * 3), 3], ['tint', Float32Array.from(tint), 3], ['own', Float32Array.from(own), 1], ['rad', Float32Array.from(rad), 1], ['lum', Float32Array.from(lum), 1]]) g.setAttribute(name, new THREE.BufferAttribute(arr, k));
       f.dots = new THREE.Points(g, dotMaterial('attribute vec3 tint; attribute float own, rad, lum; uniform float fam, cam, px;',
@@ -191,7 +195,7 @@ export class Moons {
     }
     return b.mesh;
   }
-  warm(camera) { const b = this.world.byId.phobos, m = this.mesh(b); m.visible = true; this.renderer.compileAsync(m, camera, this.scene).then(() => {}, () => {}); m.visible = false; }
+  warm(camera) { const b = this.world.byId.phobos, m = this.mesh(b); this.scene.add(m); m.visible = false; }
 
   // Семья, рядом с которой мы находимся, показывается целиком, остальные скрыты
   draw(camera, dpr, px, focusId, dt) {
@@ -202,30 +206,35 @@ export class Moons {
     this.active = own && own.cam < own.reach * 9 ? own : best;
     this.shown.length = 0; this.close = null; let near = 1;
     // Вблизи выбранного спутника паутина чужих орбит бледнеет
+    if (this.whole && this.whole !== focusId) this.whole = null;
+    const lone = focus?.parent && focus.parent !== 'sun' && !focus.craft ? focus.parent : null; // выбран спутник: из орбит этой семьи нужна только его
+    if (lone) for (const b of this.world.bodies) if (b.parent === lone && b !== focus) b.line.visible = false;
     const calm = focus?.small ? 0.1 + 0.9 * smoothstep(camera.position.distanceTo(focus.pos), focus.track.reach * 0.05, focus.track.reach * 0.4) : 1;
     for (const f of this.fams) {
       f.on += ((f === this.active ? 1 : 0) - f.on) * Math.min(1, dt * 3.5);
-      const on = f.on > 0.01;
-      f.dots.visible = on; if (f.web) f.web.visible = on;
+      f.all += ((this.whole === f.id ? 1 : 0) - f.all) * Math.min(1, dt * 3.5);
+      const on = f.on > 0.01, web = on && f.all > 0.01;
+      f.dots.visible = on; if (f.web) f.web.visible = web;
       if (!on) { for (const b of f.list) { if (b.mesh) b.mesh.visible = false; if (b.line) b.line.visible = false; } continue; }
-      if (f.cam > 40) this.lines(f, this.day);
-      const at = f.dots.geometry.attributes.position, u = f.dots.material.uniforms;
+      if (web) this.lines(f, this.day);
+      const at = f.dots.geometry.attributes.position, lum = f.dots.geometry.attributes.lum, u = f.dots.material.uniforms;
       u.fam.value = f.on; u.cam.value = f.cam; u.px.value = px; u.dpr.value = dpr;
-      if (f.web) { f.web.material.uniforms.fam.value = f.on * calm; f.web.material.uniforms.cam.value = f.cam; }
+      if (f.web) { f.web.material.uniforms.fam.value = f.on * f.all * calm; f.web.material.uniforms.cam.value = f.cam; }
       f.list.forEach((b, i) => {
         at.setXYZ(i, b.rel.x, b.rel.y, b.rel.z);
-        const s = (b.dist = v.subVectors(b.pos, camera.position).length()), big = (b.R / s) * px > 0.9;
+        const s = (b.dist = v.subVectors(b.pos, camera.position).length()), seen = !b.tiny || b === focus || f.all > 0.5 || b.mesh?.visible, big = seen && (b.R / s) * px > 0.9;
+        lum.setX(i, b.lum * (b.tiny && b !== focus ? f.all : 1));
         if (big) { this.mesh(b); if (!b.mesh.visible) this.pose(b, this.day, 0, 0, true); }
         if (b.mesh) { b.mesh.visible = big; b.mesh.layers.set(0); }
-        if (b.R < SMALL && s < near) { near = s; this.close = b; }
+        if (seen && b.R < SMALL && s < near) { near = s; this.close = b; }
         if (b.line) {
           const lim = b.orbit.r * 7, m = b.line.material.uniforms;
-          b.line.visible = f.cam < lim; m.cur.value = b.E / TAU;
+          b.line.visible = f.cam < lim && (lone !== f.id || b === focus); m.cur.value = b.E / TAU;
           m.alpha.value = 0.55 * f.on * clamp((lim - f.cam) / (lim * 0.4), 0, 1) * smoothstep(s, b.orbit.r * 0.004, b.orbit.r * 0.03);
         }
-        if (f === this.active) this.shown.push(b);
+        if (seen && f === this.active) this.shown.push(b);
       });
-      at.needsUpdate = true;
+      at.needsUpdate = lum.needsUpdate = true;
     }
     this.mark(focus?.small ? focus : null, focus);
     if (this.close?.mesh) this.close.mesh.layers.set(1); // рисуется отдельным проходом поверх сцены: у него свой, очень близкий план

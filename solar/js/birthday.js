@@ -111,7 +111,7 @@ export async function poster(world, ms, name) {
   x.globalAlpha = 1;
   x.font = '500 21px Onest'; x.textBaseline = 'middle';
   for (const p of spots) {
-    const img = world.tex[p.id === 'earth' ? 'earth-day' : p.id].image, back = [-Math.cos(p.a), -Math.sin(p.a), 0.45];
+    const img = world.pics[p.id === 'earth' ? 'earth-day' : p.id], back = [-Math.cos(p.a), -Math.sin(p.a), 0.45];
     x.fillStyle = '#07080c'; x.beginPath(); x.arc(p.x, p.y, p.r + 4, 0, TAU); x.fill();
     const ring = (from, to) => { x.save(); x.translate(p.x, p.y); x.rotate(-0.42); x.scale(1, 0.32); x.strokeStyle = '#d9c08c'; x.lineWidth = 9; x.beginPath(); x.arc(0, 0, p.r * 1.8, from, to); x.stroke(); x.restore(); };
     if (p.id === 'saturn') ring(Math.PI, TAU);
@@ -130,7 +130,7 @@ export async function poster(world, ms, name) {
   x.fillStyle = '#f2ead9'; fit(title, 68, W - left * 2, 400); x.fillText(title, left, 1062);
   x.fillStyle = '#ffb454'; fit(dateText(ms), 36, W - left * 2, 400); x.fillText(dateText(ms), left, 1118);
 
-  const e = f.moon.el, m = ball(world.tex.moon.image, 50, [Math.sin(e), 0, -Math.cos(e)]);
+  const e = f.moon.el, m = ball(world.pics.moon, 50, [Math.sin(e), 0, -Math.cos(e)]);
   x.drawImage(m, left - 1, 1158);
   const col = (X, a, b) => { x.fillStyle = '#f2ead9'; x.font = '600 26px Onest'; x.fillText(a, X, 1204); x.fillStyle = '#b3ab9b'; x.font = '400 22px Onest'; x.fillText(b, X, 1236); };
   col(left + 126, f.moon.name, t('lit', { n: Math.round(f.moon.lit * 100) }));

@@ -126,6 +126,7 @@ dialog form{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
 #mRows button{display:grid;grid-template-columns:9px 1fr auto 3em;gap:11px;align-items:center;width:100%;padding:8px 6px;text-align:left;border-radius:4px;content-visibility:auto;contain-intrinsic-size:auto 38px}
 #mRows button:hover{background:rgba(242,234,217,.09)}#mRows i{width:9px;height:9px;border-radius:50%;border:1.5px solid var(--c)}#mRows .found i{background:var(--c)}
 #mRows em,#mRows small{font-style:normal;font-size:14px;color:var(--dim);text-align:right;font-variant-numeric:tabular-nums}
+#mRows .rest{display:block;padding:12px 6px;color:var(--sun);text-decoration:underline;text-underline-offset:4px}
 #moons form{margin-top:16px;flex:none}
 .row.more{color:var(--dim);padding-left:40px;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px}.row.more:hover{color:var(--ink)}
 

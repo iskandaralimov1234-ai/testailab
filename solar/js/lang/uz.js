@@ -142,7 +142,7 @@ export default {
     close: 'Yopish', listen: 'Tinglash', stop: 'Toʻxtatish', quiz: 'Viktorina', link: 'Ulashish',
     noVoiceT: 'Bu til uchun ovoz yoʻq', noVoiceP: 'Brauzer faqat qurilmada ovozi oʻrnatilgan tillarda oʻqiy oladi.',
     linkT: 'Havola nusxalandi', linkP: 'Doʻstingiz aynan shu joyni shu paytda koʻradi.', linkFail: 'Havolani manzil satridan nusxalang',
-    moonsH: 'Yoʻldoshlar', moonsOf: 'Barcha yoʻldoshlar: {n}', moonsFind: 'Nomi boʻyicha topish', moonsFound: 'Topildi: {n}', moonsWhole: '{n}: barcha orbitalarni koʻrsatish', moonsDone: 'Oʻrganilgan kichik yoʻldoshlar: {b} tadan {a} tasi', kmShort: '{n} km',
+    moonsH: 'Yoʻldoshlar', moonsOf: 'Barcha yoʻldoshlar: {n}', moonsFind: 'Nomi boʻyicha topish', moonsFound: 'Topildi: {n}', moonsWhole: '{n}: barcha orbitalarni koʻrsatish', moonsRest: '10 km dan kichiklarini koʻrsatish: {n}', moonsDone: 'Oʻrganilgan kichik yoʻldoshlar: {b} tadan {a} tasi', kmShort: '{n} km',
     slower: 'Vaqtni sekinlatish yoki orqaga', faster: 'Vaqtni tezlatish', pause: 'Vaqtni toʻxtatish', run: 'Vaqtni yurgizish', speed: 'Vaqt tezligi', jump: 'Sanaga oʻtish', backward: 'Orqaga: {r}',
     bBack: 'Orqaga', bBoost: 'Forsaj', bGo: 'Gaz',
     nowSun: 'Hozir Quyoshgacha', light: 'Quyosh nuri yetib keladi', nowEarth: 'Hozir Yergacha', bkm: '{n} mlrd km', mkm: '{n} mln km', ms: '{a} daq {b} s', hm: '{a} soat {b} daq',

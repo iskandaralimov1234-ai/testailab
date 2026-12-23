@@ -44,8 +44,14 @@ const camera = new THREE.PerspectiveCamera(50, 1, 0.02, 40000);
 scene.add(camera);
 // Стартовая чёткость: не больше 2,3 млн пикселей, чтобы встроенная графика справлялась
 let dpr = Math.min(devicePixelRatio, 2, Math.max(1, Math.sqrt(2.3e6 / (innerWidth * innerHeight))));
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, resolveDepthBuffer: false }));
 const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.42, 0.7, 1.0);
+// Свечение размыто, ему хватает половины чёткости. А складывает его с картинкой последний проход:
+// отдельное сложение заставляло видеокарту сглаживать весь кадр второй раз
+{
+  const size = bloom.setSize.bind(bloom); bloom.setSize = (w, h) => size(w / 2, h / 2);
+  const quad = bloom._fsQuad, draw = quad.render.bind(quad); quad.render = (r) => { if (quad.material !== bloom.blendMaterial) draw(r); };
+}
 composer.addPass(new RenderPass(scene, camera));
 // Крупный план: спутник в несколько километров и уменьшенный рядом с ним корабль рисуются отдельно,
 // иначе одной глубины не хватит и на камень в двух шагах, и на Солнце за ним
@@ -61,7 +67,13 @@ class CloseUp extends RenderPass {
 const closeUp = new CloseUp();
 composer.addPass(closeUp);
 composer.addPass(bloom);
-composer.addPass(new OutputPass());
+const output = new OutputPass();
+output.uniforms.tGlow = { value: bloom.renderTargetsHorizontal[0].texture };
+{
+  const f = output.material.fragmentShader, line = 'gl_FragColor = texture2D( tDiffuse, vUv );';
+  output.material.fragmentShader = f.replace('uniform sampler2D tDiffuse;', 'uniform sampler2D tDiffuse, tGlow;').replace(line, `${line} gl_FragColor.rgb += texture2D( tGlow, vUv ).rgb;`);
+}
+composer.addPass(output);
 
 let W = 1, H = 1;
 function resize() {
@@ -152,7 +164,7 @@ function retext() {
   translatePage();
   timeF = new Intl.DateTimeFormat(L.locale, { hour: '2-digit', minute: '2-digit' });
   for (const b of moons.list) { b.name = moonName(b.en, lang); b.type = L.moonOf[b.parent]; b.text = L.moons[b.id] ?? L.moonText(b); }
-  for (const f of moons.fams) f.row.textContent = t('moonsOf', { n: f.ids.length });
+  for (const f of moons.fams) f.row.textContent = `${t('moonsH')}: ${f.ids.length}`;
   for (const l of tags) l.moon = null;
   catalog.show();
   for (const b of main) {
@@ -276,7 +288,7 @@ function choose(id) {
   if (b.craft && b.parent && Math.abs(S.rate) > 1) setRate(1); // рядом с аппаратом время идёт как обычно
   if (b.craft && b.parent) awaitDay(b);
   if (b.small) { moons.wake(b); calmDown(b); }
-  world.want(b.craft || b.small ? b.parent : id);
+  world.want(b.craft || b.small ? b.parent : id); moons.whole = null;
   S.focus = id;
   if (S.mode === 'fly') flyTo(id); else lookAt(id);
   showCard(id); refreshList();
@@ -320,7 +332,7 @@ function overview() {
 function showFamily(id) {
   if (S.mode === 'fly') toggleMode();
   const f = moons.fams.find((x) => x.id === id), m = S.map;
-  S.focus = id; world.want(id); lookAt(id); showCard(id); refreshList();
+  S.focus = moons.whole = id; world.want(id); lookAt(id); showCard(id); refreshList();
   m.tDist = f.reach * 2.5 * Math.max(1, 0.85 / camera.aspect); m.tPitch = 0.5;
   if (innerWidth < 760) $('card').hidden = true;
 }
@@ -335,7 +347,7 @@ function toggleMode() {
     setMode('map'); overview();
   } else { // взлетаем оттуда, где сейчас камера
     S.pos.copy(camera.position).clampLength(0, LIMIT); S.q.copy(camera.quaternion); S.vel = 0;
-    setMode('fly'); flyTo(S.focus);
+    moons.whole = null; setMode('fly'); flyTo(S.focus);
   }
 }
 
@@ -606,7 +618,7 @@ function placeAim() {
 // ---------- Обучение и школа ----------
 const coach = new Coach(touch, rows);
 const school = new School({
-  open: openDialog, tex: (id) => world.tex[id === 'earth' ? 'earth-day' : id]?.image, say: speak,
+  open: openDialog, tex: (id) => world.pics[id === 'earth' ? 'earth-day' : id], say: speak,
   goto(stop) {
     stopRace(); coach.stop();
     if (S.mode === 'intro') begin('map'); else if (S.mode === 'fly') toggleMode();
@@ -731,7 +743,7 @@ function stepFly(dt, jumped) {
   ship.group.quaternion.copy(S.q).multiply(q1.setFromEuler(eul.set(S.pitch * 0.18, S.yaw * 0.12, S.bank)));
   // Рядом с маленьким спутником корабль уменьшается вместе с расстоянием до него
   S.k = 1;
-  for (const b of moons.active?.list ?? []) { const k = shrink(b); if (k < S.k) { const s = S.pos.distanceTo(b.pos) / 1.2; if (s < S.k) S.k = Math.max(k, s); } }
+  for (const b of moons.shown) { const k = shrink(b); if (k < S.k) { const s = S.pos.distanceTo(b.pos) / 1.2; if (s < S.k) S.k = Math.max(k, s); } }
   ship.group.scale.setScalar(0.085 * S.k);
   const back3 = 0.52 + power * 0.09;
   camera.quaternion.slerp(S.q, S.camSnap ? 1 : 1 - Math.exp(-dt * 7)); S.camSnap = false;
@@ -742,7 +754,7 @@ function stepFly(dt, jumped) {
   camera.fov = (camera.aspect < 0.8 ? 66 : 54) + (calm ? 0 : S.boost * 24);
   camera.updateProjectionMatrix();
   ship.update(world.time, dt, power, calm ? 0 : warp);
-  sound.power(power);
+  sound.power(power, dt);
   if (race.on) stepRace(dt); else scan(dt);
   coach.update(dt, { S, found, gas: go });
   if (!S.auto) missions.check(dt, { S, B: world.byId, W, H }); // автопилот задания не выполняет
@@ -869,7 +881,7 @@ function tiny(x, y, reach) {
   return best;
 }
 
-let slow = 0, frames = 0, acc = 0, weak = 0;
+let slow = 0, frames = 0, acc = -2, weak = 0, trial = null, settled = false;
 function hud(dt) {
   const slowTime = Math.abs(S.rate) <= 5;
   $('date').textContent = dateWords(S.ms);
@@ -880,12 +892,15 @@ function hud(dt) {
   slow += dt;
   if (slow > 0.4) { slow = 0; liveCard(); }
   // Если кадров мало, снижаем чёткость, а не плавность
-  frames++; acc += dt;
-  if (acc > 3) {
-    weak = frames / acc < 42 && !document.hidden ? weak + 1 : 0;
-    if (weak === 2 && dpr > 1) { weak = 0; dpr = Math.max(1, dpr * 0.8); resize(); }
-    frames = acc = 0;
-  }
+  if (settled || document.hidden) return;
+  acc += dt; if (acc > 0) frames++; // первые две секунды не в счёт: игра ещё загружается
+  if (acc < 1.5) return;
+  const fps = frames / acc; frames = acc = 0;
+  if (trial && fps < trial.fps * 1.08) { dpr = trial.dpr; settled = true; resize(); return; } // не помогло: дело не в чёткости
+  trial = null; weak = fps < 50 ? weak + 1 : 0;
+  if (weak < 2) return;
+  weak = 0;
+  if (dpr > 0.75) { trial = { fps, dpr }; dpr = Math.max(0.75, dpr * 0.82); acc = -0.5; resize(); }
 }
 
 // Что рисовать крупным планом: ближайший маленький спутник и корабль рядом с ним
@@ -897,6 +912,7 @@ function closer(b) {
 }
 
 function frame(dt) {
+  world.pump();
   const jumped = stepWorld(dt);
   if (S.mode === 'fly') stepFly(dt, jumped); else stepMap(dt);
   const px = H / 2 / Math.tan((camera.fov * Math.PI) / 360);
@@ -920,8 +936,15 @@ stepWorld(0);
 showShared(); refreshList();
 frame(0.016);
 document.body.classList.add('ready');
-world.loadRest().then(() => moons.warm(camera)); if (moment) world.want(moment.id);
+// Готовим все материалы заранее, иначе игра вздрагивает, когда планета или аппарат впервые попадает в кадр
+{
+  moons.warm(camera);
+  renderer.setRenderTarget(composer.readBuffer);
+  renderer.compileAsync(scene, camera).catch(() => {});
+  renderer.setRenderTarget(null);
+}
+world.loadRest(); if (moment) world.want(moment.id);
 addEventListener('hashchange', () => { const m = readMoment(); if (m) location.reload(); });
 let last = performance.now();
 renderer.setAnimationLoop((now) => { const dt = clamp((now - last) / 1000, 0.001, 0.08); last = now; frame(dt); });
-window.__solar = { S, world, fleet, moons, catalog, closeUp, showFamily, camera, frame, renderer, found, flyTo, choose, setRate, begin, toggleMode, missions, race, quiz, coach, school, voice, ship, useLang, momentLink };
+window.__solar = { sound, S, composer, bloom, world, fleet, moons, catalog, closeUp, showFamily, camera, frame, renderer, found, flyTo, choose, setRate, begin, toggleMode, missions, race, quiz, coach, school, voice, ship, useLang, momentLink };

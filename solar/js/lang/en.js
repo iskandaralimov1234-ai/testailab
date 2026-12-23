@@ -141,7 +141,7 @@ export default {
     close: 'Close', listen: 'Listen', stop: 'Stop', quiz: 'Quiz', link: 'Share',
     noVoiceT: 'No voice for this language', noVoiceP: 'The browser can only read aloud in languages whose voices are installed on the device.',
     linkT: 'Link copied', linkP: 'Your friend will see the same place at the same moment.', linkFail: 'Copy the link from the address bar',
-    moonsH: 'Moons', moonsOf: 'All moons: {n}', moonsFind: 'Find by name', moonsFound: 'Found: {n}', moonsWhole: '{n}: show every orbit', moonsDone: 'Small moons studied: {a} of {b}', kmShort: '{n} km',
+    moonsH: 'Moons', moonsOf: 'All moons: {n}', moonsFind: 'Find by name', moonsFound: 'Found: {n}', moonsWhole: '{n}: show every orbit', moonsRest: 'Show those under 10 km: {n}', moonsDone: 'Small moons studied: {a} of {b}', kmShort: '{n} km',
     slower: 'Slower or backwards', faster: 'Faster', pause: 'Pause time', run: 'Start time', speed: 'Speed of time', jump: 'Jump to a date', backward: 'Backwards: {r}',
     bBack: 'Back', bBoost: 'Boost', bGo: 'Go',
     nowSun: 'Distance to the Sun now', light: 'Light travel time', nowEarth: 'Distance to Earth now', bkm: '{n} bn km', mkm: '{n} m km', ms: '{a} min {b} s', hm: '{a} h {b} min',
