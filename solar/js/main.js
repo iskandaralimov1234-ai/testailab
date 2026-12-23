@@ -6,6 +6,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RATES, EVENTS } from './data.js';
 import { AU_KM, daysFromMs } from './astro.js';
 import { World } from './world.js';
+import { Moons, shrink } from './moons.js';
+import { Catalog } from './catalog.js';
 import { createShip } from './ship.js';
 import { Sound } from './audio.js';
 import { facts, poster, dateText } from './birthday.js';
@@ -16,6 +18,7 @@ import { Quiz } from './quiz.js';
 import { Coach } from './coach.js';
 import { School } from './school.js';
 import { voice } from './voice.js';
+import { moonName } from './lang/moons.js';
 import { MISSIONS, RANKS, Missions } from './missions.js';
 
 const $ = (id) => document.getElementById(id);
@@ -37,13 +40,26 @@ try {
 }
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(50, 1, 0.02, 4000);
+const camera = new THREE.PerspectiveCamera(50, 1, 0.02, 40000);
 scene.add(camera);
 // Стартовая чёткость: не больше 2,3 млн пикселей, чтобы встроенная графика справлялась
 let dpr = Math.min(devicePixelRatio, 2, Math.max(1, Math.sqrt(2.3e6 / (innerWidth * innerHeight))));
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
 const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.42, 0.7, 1.0);
 composer.addPass(new RenderPass(scene, camera));
+// Крупный план: спутник в несколько километров и уменьшенный рядом с ним корабль рисуются отдельно,
+// иначе одной глубины не хватит и на камень в двух шагах, и на Солнце за ним
+class CloseUp extends RenderPass {
+  constructor() { super(scene, camera); this.clear = false; this.clearDepth = true; this.enabled = false; this.near = 0.02; }
+  render(...args) {
+    const { near, far } = camera, mask = camera.layers.mask;
+    camera.layers.set(1); camera.near = this.near; camera.far = 60; camera.updateProjectionMatrix();
+    super.render(...args);
+    camera.layers.mask = mask; camera.near = near; camera.far = far; camera.updateProjectionMatrix();
+  }
+}
+const closeUp = new CloseUp();
+composer.addPass(closeUp);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
@@ -60,20 +76,22 @@ addEventListener('resize', resize);
 // ---------- Состояние ----------
 const world = new World(scene);
 const fleet = new Fleet(scene, world);
-const all = [...world.bodies, ...fleet.list]; // тела и аппараты
+const moons = new Moons(scene, world);
+const main = [...world.bodies, ...fleet.list]; // тела и аппараты с подписью и строкой в списке
+const all = [...main, ...moons.list]; // и ещё несколько сотен маленьких спутников
 const near = (b) => !b.craft || b.active;
 const ship = createShip();
 scene.add(ship.group);
 camera.add(ship.streaks);
 const fill = new THREE.PointLight('#cfdcff', 0.5, 2.5, 1); // мягкая подсветка корабля со стороны камеры
-fill.position.set(0.3, 0.5, 0); camera.add(fill);
+fill.position.set(0.3, 0.5, 0); fill.layers.enable(1); camera.add(fill);
 const sound = new Sound();
 
 const S = {
   mode: 'intro', // intro | fly | map
   ms: Date.now(), rate: 1, lastRate: 1, snap: true,
   pos: new THREE.Vector3(), q: new THREE.Quaternion(), vel: 0, yaw: 0, pitch: 0, roll: 0, bank: 0, boost: 0,
-  auto: null, focus: 'earth', scan: null, scanT: 0,
+  auto: null, focus: 'earth', scan: null, scanT: 0, k: 1, // k — во сколько раз сейчас уменьшен корабль
   map: { yaw: 0.6, pitch: 0.12, dist: 4.4, tDist: 4.4, tYaw: 0.6, tPitch: 0.12, at: new THREE.Vector3(), blend: 1, from: new THREE.Vector3() },
 };
 let found;
@@ -92,7 +110,7 @@ const hold = { go: false, boost: false, back: false };
 // ---------- Интерфейс ----------
 const labels = {}, rows = {};
 const crafts = document.createElement('p'); crafts.className = 'group';
-for (const b of all) {
+for (const b of main) {
   const l = document.createElement('button');
   l.className = 'label'; l.tabIndex = -1; l.style.setProperty('--c', b.color);
   l.innerHTML = '<i></i><span></span>';
@@ -109,6 +127,18 @@ for (const b of all) {
   $('list').append(r);
   rows[b.id] = r;
 }
+// После каждой планеты со спутниками — строка, которая открывает их полный список
+for (const f of moons.fams) {
+  const r = document.createElement('button'), last = [...world.bodies].reverse().find((b) => b.id === f.id || b.parent === f.id);
+  r.className = 'row moon more'; r.onclick = () => { document.body.classList.remove('list-open'); catalog.open(f.id); };
+  rows[last.id].after(r); f.row = r;
+}
+// Подписи маленьких спутников: их сотни, а видно не больше четырнадцати, поэтому подписи переиспользуются
+const tags = Array.from({ length: 14 }, () => {
+  const l = document.createElement('button');
+  l.className = 'label'; l.tabIndex = -1; l.innerHTML = '<i></i><span></span>'; l.onclick = () => { if (l.moon) choose(l.moon.id); };
+  $('labels').append(l); return l;
+});
 $('time').max = RATES.length - 1; $('time').min = -(RATES.length - 1);
 for (const [code, name] of Object.entries(LANGS)) {
   const b = document.createElement('button'); b.textContent = name; b.lang = code; b.dataset.lang = code; b.onclick = () => useLang(code);
@@ -121,7 +151,11 @@ let timeF;
 function retext() {
   translatePage();
   timeF = new Intl.DateTimeFormat(L.locale, { hour: '2-digit', minute: '2-digit' });
-  for (const b of all) {
+  for (const b of moons.list) { b.name = moonName(b.en, lang); b.type = L.moonOf[b.parent]; b.text = L.moons[b.id] ?? L.moonText(b); }
+  for (const f of moons.fams) f.row.textContent = t('moonsOf', { n: f.ids.length });
+  for (const l of tags) l.moon = null;
+  catalog.show();
+  for (const b of main) {
     [b.name, b.type, b.text] = (b.craft ? L.craft : L.bodies)[b.id];
     labels[b.id].el.querySelector('span').textContent = rows[b.id].querySelector('span').textContent = b.name;
     rows[b.id].querySelector('em').setAttribute('aria-label', t('studied'));
@@ -139,13 +173,14 @@ async function useLang(code) { voice.stop(); await saveLang(code); retext(); }
 
 const studied = () => world.bodies.filter((b) => found.has(b.id)).length;
 function refreshList() {
-  for (const b of all) {
+  for (const b of main) {
     rows[b.id].classList.toggle('found', found.has(b.id));
     rows[b.id].classList.toggle('on', S.focus === b.id);
     rows[b.id].querySelector('em').textContent = found.has(b.id) ? '✓' : '';
   }
+  catalog.show();
   $('count').textContent = t('of', { a: studied(), b: world.bodies.length });
-  crafts.textContent = `${t('crafts')}: ${t('of', { a: found.size - studied(), b: fleet.list.length })}`;
+  crafts.textContent = `${t('crafts')}: ${t('of', { a: fleet.list.filter((c) => found.has(c.id)).length, b: fleet.list.length })}`;
   $('bar').style.width = `${(studied() / world.bodies.length) * 100}%`;
 }
 
@@ -173,7 +208,9 @@ function showCard(id) {
   $('card').style.setProperty('--c', b.color);
   $('cType').textContent = b.type; $('cName').textContent = b.name; $('cText').textContent = b.text;
   $('cFacts').innerHTML = (b.craft ? L.craft[id][3] : b.facts.map((f) => [factLabel(f), factValue(f)])).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
-  $('cQuiz').hidden = !!b.craft || !found.has(id);
+  $('cQuiz').hidden = !!b.craft || b.small || !found.has(id);
+  const fam = moons.fams.find((f) => f.id === (b.small ? b.parent : id));
+  $('cMoons').hidden = !fam; if (fam) $('cMoons').textContent = t('moonsOf', { n: fam.ids.length });
   if (voice.talking && S.said !== id) voice.stop();
   $('card').hidden = false;
   liveCard();
@@ -238,10 +275,23 @@ function choose(id) {
   if (b.craft && Math.max(S.ms, 0) < b.since) { S.ms = Date.now(); S.snap = true; setRate(1); stepWorld(0); toast(t('notYetT', { n: b.name }), t('notYetP'), 6000); }
   if (b.craft && b.parent && Math.abs(S.rate) > 1) setRate(1); // рядом с аппаратом время идёт как обычно
   if (b.craft && b.parent) awaitDay(b);
-  world.want(b.craft ? b.parent : id);
+  if (b.small) { moons.wake(b); calmDown(b); }
+  world.want(b.craft || b.small ? b.parent : id);
   S.focus = id;
   if (S.mode === 'fly') flyTo(id); else lookAt(id);
   showCard(id); refreshList();
+}
+// Маленькие спутники обегают планету за часы: рядом с ними время замедляется, чтобы не кружилась голова
+function calmDown(b) {
+  let i = Math.abs(S.rate);
+  while (i > 1 && ((RATES[i].s / 86400) * Math.PI * 2) / Math.abs(b.orbit.period) > 0.12) i--;
+  if (i !== Math.abs(S.rate)) setRate(i * Math.sign(S.rate));
+}
+// Откуда смотреть на спутник: с освещённой стороны и так, чтобы за ним была видна планета
+function moonSide(b, out) {
+  out.copy(b.pos).normalize().multiplyScalar(-1); // к Солнцу
+  const away = v3.copy(b.rel).normalize(), w = 0.5 + 1.2 * smoothstep(away.dot(out), -0.8, 0);
+  return out.addScaledVector(away, w).addScaledVector(UP, 0.16).normalize();
 }
 // Аппарат на ночной стороне почти не виден: переводим время до ближайшего дня
 function awaitDay(b) {
@@ -250,19 +300,29 @@ function awaitDay(b) {
   for (let i = 0; i < 60 && lit() < 0.45; i++) { S.ms += step; S.snap = true; stepWorld(0); }
   if (b.place) toast(t('dayT'), t('dayP'), 6000);
 }
+const nearTurn = (from, to) => from + ((((to - from) % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2)) - Math.PI; // кратчайший поворот
 function lookAt(id) {
   const b = world.byId[id], m = S.map;
   m.from.copy(m.at); m.blend = 0;
   m.tDist = b.R * (b.view ? b.view * 1.05 : 3.9);
-  if (b.craft) { m.tDist = b.R * 5; m.tYaw = Math.atan2(b.out.x, b.out.z) + 0.35; m.tPitch = clamp(Math.asin(b.out.y) + 0.2, -1.4, 1.4); m.tYaw = m.yaw + ((((m.tYaw - m.yaw) % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2)) - Math.PI; return; }
+  if (b.craft) { m.tDist = b.R * 5; m.tYaw = Math.atan2(b.out.x, b.out.z) + 0.35; m.tPitch = clamp(Math.asin(b.out.y) + 0.2, -1.4, 1.4); m.tYaw = nearTurn(m.yaw, m.tYaw); return; }
+  if (b.small) { moonSide(b, v1); m.tDist = b.R * 4.6; m.tPitch = clamp(Math.asin(v1.y), -1.4, 1.4); m.tYaw = nearTurn(m.yaw, Math.atan2(v1.x, v1.z)); return; }
   // Камера встаёт с освещённой стороны
   if (id !== 'sun') m.tYaw = Math.atan2(-b.pos.x, -b.pos.z) + 0.75;
-  m.tYaw = m.yaw + (((m.tYaw - m.yaw) % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2) - Math.PI;
+  m.tYaw = nearTurn(m.yaw, m.tYaw);
   m.tPitch = 0.22;
 }
 function overview() {
   S.focus = 'sun'; $('card').hidden = true; refreshList();
-  const m = S.map; m.from.copy(m.at); m.blend = 0; m.tDist = 300 * Math.max(1, 1.25 / camera.aspect); m.tPitch = 0.62;
+  const m = S.map; m.from.copy(m.at); m.blend = 0; m.tDist = 3400 * Math.max(1, 1.25 / camera.aspect); m.tPitch = 0.62;
+}
+// Вся семья планеты: отъезжаем так, чтобы в кадр вошли орбиты дальних спутников
+function showFamily(id) {
+  if (S.mode === 'fly') toggleMode();
+  const f = moons.fams.find((x) => x.id === id), m = S.map;
+  S.focus = id; world.want(id); lookAt(id); showCard(id); refreshList();
+  m.tDist = f.reach * 2.5 * Math.max(1, 0.85 / camera.aspect); m.tPitch = 0.5;
+  if (innerWidth < 760) $('card').hidden = true;
 }
 function toggleMode() {
   stopRace();
@@ -280,11 +340,12 @@ function toggleMode() {
 }
 
 // Точка прибытия: рядом с телом, с освещённой стороны
-const UP = new THREE.Vector3(0, 1, 0), LIMIT = 1130; // дальше «Вояджеров» лететь некуда
+const UP = new THREE.Vector3(0, 1, 0), LIMIT = 13600; // дальше «Вояджеров» лететь некуда
 function arrival(b, out) {
-  const k = b.R * (b.view || 3.3) + 0.5;
+  const k = b.R * (b.view || 3.3) + 0.5 * shrink(b);
+  if (b.small) return moonSide(b, out).multiplyScalar(k).add(b.pos);
   if (b.craft) return out.copy(b.out).multiplyScalar(0.32).add(b.pos).addScaledVector(UP, 0.05);
-  if (b.id === 'sun') return out.copy(S.auto?.from ?? S.pos).setY(0).normalize().multiplyScalar(b.R * 3.4).setY(5);
+  if (b.id === 'sun') return out.copy(S.auto?.from ?? S.pos).setY(0).normalize().multiplyScalar(b.R * 3.2).setY(60);
   out.copy(b.pos).negate().normalize().applyAxisAngle(UP, b.comet ? 1.45 : 0.85);
   out.y += 0.28;
   return out.normalize().multiplyScalar(k).add(b.pos);
@@ -295,7 +356,8 @@ function flyTo(id) {
   // Дуга в обход Солнца, если прямая проходит слишком близко
   const ab = to.clone().sub(S.pos), t = clamp(-S.pos.dot(ab) / Math.max(ab.lengthSq(), 1e-6), 0, 1);
   const miss = S.pos.clone().addScaledVector(ab, t).length();
-  S.auto = { id, from: S.pos.clone(), q0: S.q.clone(), t: 0, T: clamp(2.6 + Math.sqrt(d) * 0.34, 2.6, 11), lift: id === 'sun' ? 0 : Math.max(0, 34 - miss) * 2, dist: d, last: S.pos.clone() };
+  S.auto = { id, from: S.pos.clone(), q0: S.q.clone(), t: 0, T: clamp(2.6 + Math.sqrt(d) * 0.12, 2.6, 12), lift: id === 'sun' ? 0 : Math.max(0, 480 - miss) * 2, dist: d, last: S.pos.clone(), k: shrink(b) };
+  if (S.auto.k < 1) S.auto.T += 1.6 - Math.log10(S.auto.k) * 0.7; // к камню в несколько километров подлетаем дольше
 }
 
 // ---------- Ввод ----------
@@ -355,15 +417,16 @@ canvas.addEventListener('pointerup', release);
 canvas.addEventListener('pointercancel', release);
 canvas.addEventListener('pointerleave', () => { pointer.active = false; });
 canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (S.mode === 'map') zoom(Math.exp(clamp(e.deltaY, -240, 240) * 0.0012)); }, { passive: false });
-function zoom(k) { S.map.tDist = clamp(S.map.tDist * k, world.byId[S.focus].R * 1.35, 1100); }
+function zoom(k) { S.map.tDist = clamp(S.map.tDist * k, world.byId[S.focus].R * (world.byId[S.focus].small ? 2 : 1.35), 15000); }
 
 function pick(x, y) {
   let best = null, bd = 1e9;
-  for (const b of all) {
+  for (const b of main) {
     if (!b.scr || b.scr.z < 0 || !near(b) || (b.craft && !labels[b.id].shown)) continue;
     const d = Math.hypot(b.scr.x - x, b.scr.y - y);
     if (d < Math.max(16, b.scr.r) && b.scr.z < bd) { bd = b.scr.z; best = b; }
   }
+  best = moons.close?.scr?.r > 9 ? tiny(x, y, 9) ?? best : best ?? tiny(x, y, touch ? 24 : 16);
   if (best) choose(best.id);
 }
 
@@ -379,6 +442,7 @@ const showSound = () => { $('sound').setAttribute('aria-pressed', sound.on); $('
 $('sound').onclick = () => { if (!sound.toggle()) voice.stop(); showSound(); };
 $('helpBtn').onclick = () => openDialog('help');
 $('coachAgain').onclick = () => { $('help').close(); if (S.mode !== 'fly') toggleMode(); found.delete('moon'); saveFound(); refreshList(); coach.start(); };
+$('cMoons').onclick = () => { const b = world.byId[S.focus]; catalog.open(b.small ? b.parent : b.id); };
 $('cClose').onclick = () => { voice.stop(); $('card').hidden = true; };
 $('listBtn').onclick = () => document.body.classList.toggle('list-open');
 $('reset').onclick = () => { found.clear(); saveFound(); missions.reset(); quiz.reset(); refreshList(); refreshMissions(); $('help').close(); toast(t('resetT'), t('resetP')); };
@@ -474,11 +538,14 @@ function showShared() {
 }
 function openMoment() {
   const { id, v } = moment, b = world.byId[id], m = S.map;
-  begin('map'); S.focus = id; world.want(b.craft ? b.parent : id); lookAt(id);
-  if (v) { m.yaw = m.tYaw = v[0]; m.pitch = m.tPitch = clamp(v[1], -1.5, 1.5); m.dist = m.tDist = clamp(v[2] * b.R, b.R * 1.35, 1100); m.from.copy(b.pos); m.blend = 1; }
+  begin('map'); S.focus = id; world.want(b.craft || b.small ? b.parent : id); lookAt(id);
+  if (v) { m.yaw = m.tYaw = v[0]; m.pitch = m.tPitch = clamp(v[1], -1.5, 1.5); m.dist = m.tDist = clamp(v[2] * b.R, b.R * 1.35, 15000); m.from.copy(b.pos); m.blend = 1; }
   setRate(1); showCard(id); refreshList(); moment = null;
 }
 $('goShared').onclick = openMoment;
+
+// ---------- Все спутники ----------
+const catalog = new Catalog({ moons, world, found, open: openDialog, choose, family: showFamily });
 
 // ---------- Гонка ----------
 const race = new Race(scene, world);
@@ -490,7 +557,7 @@ function raceBox(end) {
   $('rGo').textContent = t(end ? 'raceAgain' : 'raceGo'); $('rClose').textContent = t(end ? 'done' : 'cancel');
   openDialog('raceBox');
 }
-// Гонка пока выключена: кнопки raceBtn в разметке нет, трассу нужно упростить
+// Гонка пока выключена: кнопки raceBtn в разметке нет, трассу нужно построить заново под настоящие размеры тел
 if ($('raceBtn')) $('raceBtn').onclick = () => raceBox(false);
 $('rGo').onclick = () => {
   $('raceBox').close(); coach.stop(); school.stop(); voice.stop();
@@ -544,7 +611,7 @@ const school = new School({
     stopRace(); coach.stop();
     if (S.mode === 'intro') begin('map'); else if (S.mode === 'fly') toggleMode();
     S.ms = stop.date ?? (school.i > 0 && S.ms < Date.UTC(2050, 0, 1) ? S.ms : Date.now()); S.snap = true; stepWorld(0);
-    if (stop.all) { overview(); S.map.tDist = 215 * Math.max(1, 1.25 / camera.aspect); } else { S.focus = stop.body; world.want(stop.body); lookAt(stop.body); }
+    if (stop.all) { overview(); S.map.tDist = 2500 * Math.max(1, 1.25 / camera.aspect); } else { S.focus = stop.body; world.want(stop.body); lookAt(stop.body); }
     if (stop.body === 'earth') S.map.tYaw += 0.75; // видно и день, и ночь
     setRate(stop.rate); refreshList();
   },
@@ -564,6 +631,7 @@ function stepWorld(dt) {
   S.ms = ms;
   world.update(daysFromMs(ms), r / 86400, dt, S.snap);
   fleet.update(ms, daysFromMs(ms), r / 86400, dt, S.snap);
+  moons.update(daysFromMs(ms), r / 86400, dt, S.snap, world.byId[S.focus]);
   const jumped = S.snap; S.snap = false;
   return jumped;
 }
@@ -579,7 +647,7 @@ function nearby(range, skipFound) {
   }
   return best;
 }
-const zoneOf = (b) => (b.craft ? 0.75 : b.id === 'sun' ? 0 : Math.max(b.R * 4 + 2, b.R * ((b.view || 0) + 2) + 1));
+const zoneOf = (b) => (b.craft ? 0.75 : b.id === 'sun' ? 0 : b.small ? b.R * 4 + 2 * shrink(b) : Math.max(b.R * 4 + 2, b.R * ((b.view || 0) + 2) + 1));
 
 function stepFly(dt, jumped) {
   // Рядом с телом корабль движется вместе с ним
@@ -609,8 +677,11 @@ function stepFly(dt, jumped) {
   if (S.auto) {
     const a = S.auto, b = world.byId[a.id];
     a.t += dt;
-    const t = clamp(a.t / a.T, 0, 1), e = t * t * t * (t * (t * 6 - 15) + 10);
+    const t = clamp(a.t / a.T, 0, 1), u = a.k < 1 ? Math.min(1, t / 0.8) : t, e = u * u * u * (u * (u * 6 - 15) + 10);
     arrival(b, v1);
+    if (a.k < 1) { // последний отрезок до маленького спутника: расстояние тает по экспоненте, а не рывком
+      const near = v2.subVectors(v1, b.pos).length(); v1.copy(b.pos).add(v2.setLength(near * (1.4 / near) ** (1 - smoothstep(t, 0.55, 0.97))));
+    }
     a.last.copy(S.pos);
     S.pos.lerpVectors(a.from, v1, e);
     S.pos.y += Math.sin(Math.PI * e) * a.lift;
@@ -621,7 +692,7 @@ function stepFly(dt, jumped) {
     v2.lerp(v3, turn);
     if (v2.lengthSq() > 1e-6) { m1.lookAt(v3.set(0, 0, 0), v2, UP); q1.setFromRotationMatrix(m1); S.q.slerp(q1, 1 - Math.exp(-dt * lerp(2.2, 7, t))); }
     const speed = Math.sin(Math.PI * t);
-    power = 0.35 + speed * 0.65; warp = clamp((a.dist - 12) / 60, 0, 1) * speed * speed;
+    power = 0.35 + speed * 0.65; warp = clamp((a.dist - 60) / 500, 0, 1) * speed * speed;
     S.vel = 0; S.yaw = S.pitch = S.roll = 0;
     if (t >= 1) { S.auto = null; }
   } else {
@@ -637,18 +708,18 @@ function stepFly(dt, jumped) {
 
     // Чем ближе к поверхности, тем медленнее: можно и лететь далеко, и маневрировать рядом
     const free = Math.max(0, Math.min(...all.filter(near).map((b) => S.pos.distanceTo(b.pos) - b.R + (b.craft ? 0.4 : 0))));
-    const top = clamp(free * 0.75, 0.55, 34) * (boost ? 2.8 : 1);
+    const top = clamp(free * 0.75, 0.55 * S.k, 410) * (boost ? 2.8 : 1);
     const want = go ? top : back ? -top * 0.4 : 0;
     S.vel += (want - S.vel) * (1 - Math.exp(-dt * (Math.abs(want) < Math.abs(S.vel) ? 2.6 : 1.5)));
     S.pos.addScaledVector(v1.copy(FWD).applyQuaternion(S.q), S.vel * dt);
-    power = go ? (boost ? 1 : 0.6) : clamp(Math.abs(S.vel) / 30, 0, 0.25);
-    warp = clamp((Math.abs(S.vel) - 16) / 60, 0, 1);
+    power = go ? (boost ? 1 : 0.6) : clamp(Math.abs(S.vel) / 200, 0, 0.25);
+    warp = clamp((Math.abs(S.vel) - 60) / 600, 0, 1);
     if (S.pos.length() > LIMIT) S.pos.setLength(LIMIT);
   }
   let hot = false;
   for (const b of all) {
     if (!near(b)) continue;
-    const min = b.craft ? b.R + 0.08 : b.R * (b.id === 'sun' ? 1.35 : 1.06) + 0.16;
+    const min = b.craft ? b.R + 0.08 : b.R * (b.id === 'sun' ? 1.35 : 1.06) + 0.16 * shrink(b);
     v1.subVectors(S.pos, b.pos);
     if (v1.length() < min) { S.pos.copy(b.pos).add(v1.setLength(min)); if (!S.auto) S.vel *= 0.9; }
     if (b.id === 'sun' && v1.length() < b.R * 1.9) hot = true;
@@ -658,11 +729,16 @@ function stepFly(dt, jumped) {
   S.bank += ((S.auto ? 0 : S.yaw * 0.6) - S.bank) * (1 - Math.exp(-dt * 4));
   ship.group.position.copy(S.pos);
   ship.group.quaternion.copy(S.q).multiply(q1.setFromEuler(eul.set(S.pitch * 0.18, S.yaw * 0.12, S.bank)));
+  // Рядом с маленьким спутником корабль уменьшается вместе с расстоянием до него
+  S.k = 1;
+  for (const b of moons.active?.list ?? []) { const k = shrink(b); if (k < S.k) { const s = S.pos.distanceTo(b.pos) / 1.2; if (s < S.k) S.k = Math.max(k, s); } }
+  ship.group.scale.setScalar(0.085 * S.k);
   const back3 = 0.52 + power * 0.09;
   camera.quaternion.slerp(S.q, S.camSnap ? 1 : 1 - Math.exp(-dt * 7)); S.camSnap = false;
-  camera.position.copy(S.pos).add(v1.set(0, 0.13, back3).applyQuaternion(camera.quaternion));
+  camera.position.copy(S.pos).add(v1.set(0, 0.13, back3).multiplyScalar(S.k).applyQuaternion(camera.quaternion));
   if (hot && !calm) camera.position.add(v1.set(Math.random() - 0.5, Math.random() - 0.5, 0).multiplyScalar(0.006));
   S.boost += (warp - S.boost) * (1 - Math.exp(-dt * 3));
+  camera.near = 0.02;
   camera.fov = (camera.aspect < 0.8 ? 66 : 54) + (calm ? 0 : S.boost * 24);
   camera.updateProjectionMatrix();
   ship.update(world.time, dt, power, calm ? 0 : warp);
@@ -675,7 +751,7 @@ function stepFly(dt, jumped) {
 function scan(dt) {
   let b = null, held = false; // held: выбранная цель ещё рядом, сосед не должен её перехватить
   if (!S.auto || S.auto.t / S.auto.T > 0.85) {
-    const range = (o) => o.craft ? 0.62 : o.R * ((o.view || 3.3) + 1.2) + 1;
+    const range = (o) => o.craft ? 0.62 : o.R * ((o.view || 3.3) + 1.2) + shrink(o);
     b = nearby(range, true) || nearby(range, false);
     held = S.pos.distanceTo(world.byId[S.focus].pos) <= range(world.byId[S.focus]);
   }
@@ -696,6 +772,7 @@ function scan(dt) {
   refreshList();
   const left = world.bodies.length - studied(), lost = fleet.list.filter((c) => !found.has(c.id)).length;
   if (b.craft) toast(t('craftFound', { n: b.name }), lost ? t('craftLeft', { n: lost }) : t('craftAll'));
+  else if (b.small) toast(t('scanned', { n: b.name }), t('moonsDone', { a: moons.list.filter((m) => found.has(m.id)).length, b: moons.list.length }));
   else if (!left) openDialog('win');
   else if (!coach.on) toast(t('scanned', { n: b.name }), t('left', { n: left }));
 }
@@ -724,6 +801,7 @@ function stepMap(dt) {
   camera.position.set(Math.sin(m.yaw) * Math.cos(m.pitch), Math.sin(m.pitch), Math.cos(m.yaw) * Math.cos(m.pitch)).multiplyScalar(m.dist).add(m.at);
   // Не проваливаемся внутрь тел во время перелёта камеры
   for (const o of world.bodies) { v1.subVectors(camera.position, o.pos); const min = o.R * (b.parent === o.id && b.craft ? 1.06 : 1.2); if (v1.length() < min) camera.position.copy(o.pos).add(v1.setLength(min)); }
+  camera.near = clamp(Math.min(...all.filter(near).map((o) => camera.position.distanceTo(o.pos) - o.R)) * 0.25, 0.02, 20); // чем дальше всё, тем точнее глубина
   camera.up.set(0, 1, 0); camera.lookAt(m.at);
   camera.fov = camera.aspect < 0.8 ? 62 : 46; camera.updateProjectionMatrix();
   ship.update(world.time, dt, 0, 0);
@@ -734,20 +812,22 @@ function placeLabels() {
   camera.updateMatrixWorld();
   const f = H / 2 / Math.tan((camera.fov * Math.PI) / 360), taken = [];
   const items = [];
-  for (const b of all) {
+  const place = (b) => {
     v1.copy(b.pos).applyMatrix4(camera.matrixWorldInverse);
     const z = -v1.z, dist = v1.length();
     v2.copy(b.pos).project(camera);
-    b.scr = { x: (v2.x * 0.5 + 0.5) * W, y: (-v2.y * 0.5 + 0.5) * H, z: z > 0 ? dist : -1, r: (b.R / Math.max(z, 0.01)) * f };
-    items.push(b);
-  }
+    b.scr = { x: (v2.x * 0.5 + 0.5) * W, y: (-v2.y * 0.5 + 0.5) * H, z: z > 0 ? dist : -1, r: (b.R / Math.max(z, 1e-5)) * f };
+  };
+  for (const b of main) { place(b); items.push(b); }
+  const cover = [...world.bodies]; // кто может заслонить подпись
+  for (const b of moons.shown) if (b.mesh?.visible) { place(b); cover.push(b); }
   items.sort((a, b) => (b.id === S.focus) - (a.id === S.focus) || !!a.parent - !!b.parent || a.scr.z - b.scr.z);
   for (const b of items) {
     const s = b.scr, L = labels[b.id];
     let show = S.mode !== 'intro' && s.z > 0 && s.x > -40 && s.x < W + 40 && s.y > 0 && s.y < H && s.r < H * 0.3;
-    if (b.craft) show = show && b.active && (S.focus === b.id || s.z < (b.parent ? 9 : 200));
-    else if (show && b.parent) show = s.z < 70 && world.byId[b.parent].scr.r > 6;
-    if (show) for (const o of world.bodies) { // спрятано за другим телом
+    if (b.craft) show = show && b.active && (S.focus === b.id || s.z < (b.parent ? 9 : 2400));
+    else if (show && b.parent) show = world.byId[b.parent].scr.z < 1000 && (b.orbit.r / Math.max(world.byId[b.parent].scr.z, 0.01)) * f > 34; // спутник заметно отстоит от планеты
+    if (show) for (const o of cover) { // спрятано за другим телом
       if (o !== b && o.scr.z > 0 && o.scr.z < s.z && Math.hypot(o.scr.x - s.x, o.scr.y - s.y) < o.scr.r) { show = false; break; }
     }
     if (show && taken.some((t) => Math.abs(t.x - s.x) < 92 && Math.abs(t.y - s.y) < 20)) show = false;
@@ -758,6 +838,35 @@ function placeLabels() {
     L.el.style.setProperty('--r', `${Math.max(5, s.r + 5).toFixed(1)}px`);
     L.el.classList.toggle('big', s.r > 9);
   }
+  // Маленькие спутники: выбранный, тот, что под курсором, затем самые крупные из тех, чьи орбиты видны
+  const fam = moons.active, few = [];
+  if (fam && S.mode !== 'intro') {
+    for (const b of moons.shown) place(b);
+    S.hover = pointer.active && S.mode === 'map' && !drag.size ? tiny(pointer.x, pointer.y, 14) : null;
+    const zf = f / Math.max(fam.planet.scr.z, 0.01), rank = (b) => (b.id === S.focus ? 1e6 : 0) + (b === S.hover ? 1e5 : 0) + (b.dist < 4 ? 1e3 : 0) + b.km;
+    const want = moons.shown.filter((b) => { const s = b.scr; return s.z > 0 && s.x > 0 && s.x < W && s.y > 0 && s.y < H && s.r < H * 0.3 && (b.id === S.focus || b === S.hover || (b.dist < 4 || (b.km >= 14 && b.track.reach * zf > 40 && (!b.far || fam.cam > b.track.reach * 0.35)))); }).sort((a, b) => rank(b) - rank(a));
+    for (const b of want) {
+      if (few.length >= tags.length) break;
+      const s = b.scr, must = b.id === S.focus || b === S.hover;
+      if (cover.some((o) => o !== b && o.scr.z > 0 && o.scr.z < s.z && Math.hypot(o.scr.x - s.x, o.scr.y - s.y) < o.scr.r)) continue;
+      if (!must && taken.some((q) => Math.abs(q.x - s.x) < 96 && Math.abs(q.y - s.y) < 22)) continue;
+      taken.push(s); few.push(b);
+    }
+  }
+  // Подпись остаётся за своим спутником, пока он виден, чтобы имена не перескакивали
+  for (const l of tags) if (l.moon && !few.includes(l.moon)) { l.moon = null; l.classList.remove('show'); }
+  for (const b of few) {
+    const l = tags.find((q) => q.moon === b) ?? tags.find((q) => !q.moon);
+    if (l.moon !== b) { l.moon = b; l.lastChild.textContent = b.name; l.style.setProperty('--c', b.color); l.classList.add('show'); }
+    l.style.transform = `translate(${b.scr.x.toFixed(1)}px,${b.scr.y.toFixed(1)}px)`;
+    l.style.setProperty('--r', `${Math.max(5, b.scr.r + 5).toFixed(1)}px`); l.classList.toggle('big', b.scr.r > 9);
+  }
+}
+// Ближайший к точке экрана маленький спутник
+function tiny(x, y, reach) {
+  let best = null;
+  for (const b of moons.shown) { if (!b.scr || b.scr.z < 0) continue; const d = Math.hypot(b.scr.x - x, b.scr.y - y); if (d < Math.max(reach, b.scr.r)) { reach = d; best = b; } }
+  return best;
 }
 
 let slow = 0, frames = 0, acc = 0, weak = 0;
@@ -779,10 +888,20 @@ function hud(dt) {
   }
 }
 
+// Что рисовать крупным планом: ближайший маленький спутник и корабль рядом с ним
+function closer(b) {
+  const fly = S.mode === 'fly', shipToo = fly && S.k < 0.999;
+  if (shipToo !== S.shipClose) { S.shipClose = shipToo; ship.group.traverse((o) => o.layers.set(shipToo ? 1 : 0)); }
+  closeUp.enabled = shipToo || !!b?.mesh?.visible;
+  closeUp.near = clamp(Math.min(b ? (b.dist - b.R * 1.6) * 0.5 : 1, shipToo ? 0.1 * S.k : 1), 1e-5, 0.05);
+}
+
 function frame(dt) {
   const jumped = stepWorld(dt);
   if (S.mode === 'fly') stepFly(dt, jumped); else stepMap(dt);
-  world.faceCamera(camera, dpr);
+  const px = H / 2 / Math.tan((camera.fov * Math.PI) / 360);
+  world.faceCamera(camera, dpr, px);
+  closer(moons.draw(camera, dpr, px, S.focus, dt));
   placeLabels(); placeAim();
   hud(dt);
   composer.render(dt);
@@ -793,15 +912,16 @@ retext(); resize(); setMode('intro');
 try {
   await world.build(renderer, touch, (k) => { $('loadFill').style.transform = `scaleX(${k})`; });
 } catch (e) { $('loadText').textContent = t('noload'); throw e; }
+moons.build(renderer, touch);
 moment = readMoment();
-if (moment) { S.ms = moment.ms; S.focus = moment.id; world.want(moment.id); }
+if (moment) { S.ms = moment.ms; S.focus = moment.id; world.want(world.byId[moment.id].small ? world.byId[moment.id].parent : moment.id); }
 stepWorld(0);
 { const e = world.byId[S.focus]; S.map.tYaw = Math.atan2(-e.pos.x, -e.pos.z) + 0.95; }
 showShared(); refreshList();
 frame(0.016);
 document.body.classList.add('ready');
-world.loadRest(); if (moment) world.want(moment.id);
+world.loadRest().then(() => moons.warm(camera)); if (moment) world.want(moment.id);
 addEventListener('hashchange', () => { const m = readMoment(); if (m) location.reload(); });
 let last = performance.now();
 renderer.setAnimationLoop((now) => { const dt = clamp((now - last) / 1000, 0.001, 0.08); last = now; frame(dt); });
-window.__solar = { S, world, fleet, camera, frame, renderer, found, flyTo, choose, setRate, begin, toggleMode, missions, race, quiz, coach, school, voice, ship, useLang, momentLink };
+window.__solar = { S, world, fleet, moons, catalog, closeUp, showFamily, camera, frame, renderer, found, flyTo, choose, setRate, begin, toggleMode, missions, race, quiz, coach, school, voice, ship, useLang, momentLink };

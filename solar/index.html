@@ -28,7 +28,7 @@
 <section id="intro">
   <div id="langs" role="group" data-ta="language"></div>
   <h1><span data-t="h1a">Солнечная</span><br><span data-t="h1b">система</span></h1>
-  <p data-t="lead">Летайте между планетами, крутите время вперёд и назад. Планеты стоят там, где они находятся прямо сейчас.</p>
+  <p data-t="lead">Летайте между планетами, крутите время вперёд и назад. Планеты и 460 спутников стоят там, где они находятся прямо сейчас.</p>
   <div class="load"><div class="track"><div id="loadFill"></div></div><span id="loadText" role="status">Загружаем</span></div>
   <div class="start">
     <button id="goShared" class="main" hidden></button>
@@ -63,7 +63,7 @@
   <p id="cType"></p>
   <h2 id="cName"></h2>
   <p id="cText"></p>
-  <div class="tools"><button id="cSay" data-t="listen"></button><button id="cQuiz" data-t="quiz"></button><button id="cLink" data-t="link"></button></div>
+  <div class="tools"><button id="cSay" data-t="listen"></button><button id="cQuiz" data-t="quiz"></button><button id="cLink" data-t="link"></button><button id="cMoons" hidden></button></div>
   <dl id="cFacts"></dl>
   <dl id="cLive"></dl>
 </article>
@@ -114,6 +114,15 @@
   <p class="fine" data-t="helpFine"></p>
   <label class="pick"><span data-t="language"></span><select id="langSel"></select></label>
   <form method="dialog"><button class="main" data-t="ok"></button><button type="button" id="coachAgain" class="plain" data-t="coachAgain"></button><button type="button" id="reset" class="plain" data-t="reset"></button></form>
+</dialog>
+
+<dialog id="moons">
+  <h2 data-t="moonsH"></h2>
+  <div id="mTabs" role="group" data-ta="moonsH"></div>
+  <input id="mFind" type="search" data-ta="moonsFind" autocomplete="off">
+  <p id="mHead"></p>
+  <div id="mRows"></div>
+  <form method="dialog"><button type="button" id="mWhole" class="main"></button><button class="plain" data-t="close"></button></form>
 </dialog>
 
 <dialog id="missions">

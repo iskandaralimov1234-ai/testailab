@@ -1,6 +1,7 @@
 // Сцена: Солнце, планеты, кольца, орбиты, пояс астероидов, комета, звёзды.
 import * as THREE from 'three';
 import { BODIES } from './data.js';
+import { EPOCH } from './moons-data.js';
 import { TAU, RAD, helio, orbitPoints, toScene, axis, moonAngles, squeeze } from './astro.js';
 
 const RELIEF = new Set(['mercury', 'moon', 'mars', 'io', 'europa', 'ganymede', 'callisto', 'pluto', 'halley']);
@@ -46,9 +47,9 @@ float ringA(float r){
 
 const PLANET_VERT = /* glsl */ `
 varying vec2 vUv; varying vec3 vN, vP;
-void main(){ vUv=uv; vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`;
+void main(){ vUv=uv; vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`;
 
-const PLANET_FRAG = /* glsl */ `
+export const PLANET_FRAG = /* glsl */ `
 varying vec2 vUv; varying vec3 vN, vP;
 uniform sampler2D map, relief; uniform vec3 pole, center, atmo; uniform float gain, bump, haze, R, time;
 #ifdef EARTH
@@ -59,14 +60,21 @@ ${RING}
 #endif
 vec3 lin(vec3 c){ return pow(c, vec3(2.2)); }
 void main(){
-  vec3 N=normalize(vN), L=normalize(-vP), Vw=normalize(cameraPosition-vP);
+  vec3 N=normalize(vN), L=normalize(-vP), Vw=N;
+  #ifndef ROCK
+  Vw=normalize(cameraPosition-vP); // у камня в несколько километров точности координат на это не хватает
+  #endif
   vec4 t=texture2D(map,vUv);
   vec3 alb=lin(t.rgb)*gain;
   vec3 E=cross(pole,N); float cl=length(E); E/=max(cl,1e-3); vec3 No=cross(N,E);
   vec2 px=vec2(1./2048.,1./1024.);
   vec3 B=N;
   #ifdef RELIEF
+  #ifdef ROCK
+  #define HT(o) texture2D(map,vUv+o).a
+  #else
   #define HT(o) texture2D(relief,vUv+o).r
+  #endif
   float du=(HT(vec2(px.x,0.))-HT(vec2(-px.x,0.)))/max(cl,.12), dv=HT(vec2(0.,px.y))-HT(vec2(0.,-px.y));
   B=normalize(N-bump*(E*du+No*dv));
   #endif
@@ -93,7 +101,7 @@ void main(){
   #else
     col=alb*day;
   #endif
-  float rim=pow(1.-max(dot(N,Vw),0.),3.2);
+  float rim=pow(clamp(1.-dot(N,Vw),0.,1.),3.2); // без clamp округление даёт отрицательное число и чёрные точки
   col+=atmo*haze*(rim*1.25+.05)*smoothstep(-.22,.42,g);
   col+=alb*.012;
   gl_FragColor=vec4(col,1.);
@@ -162,26 +170,37 @@ function makeStars() {
   return p;
 }
 
+// Астероиды меньше любой планеты, поэтому это светлые точки, а не камни размером с Луну
 function makeBelt() {
-  const n = 2200, geo = new THREE.IcosahedronGeometry(1, 1), at = geo.attributes.position;
-  for (let i = 0; i < at.count; i++) {
-    const v = new THREE.Vector3().fromBufferAttribute(at, i);
-    const k = 0.85 + 0.2 * Math.sin(v.x * 5.1 + v.y * 3.7) * Math.cos(v.z * 4.3 + v.x * 2.2);
-    at.setXYZ(i, v.x * k * 1.2, v.y * k * 0.85, v.z * k);
-  }
-  geo.computeVertexNormals();
-  const mesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: '#8d7f70', flatShading: true }), n);
-  const o = new THREE.Object3D(), c = new THREE.Color();
+  const n = 9000, pos = new Float32Array(n * 3), col = new Float32Array(n * 3), c = new THREE.Color();
   for (let i = 0; i < n; i++) {
     const au = 2.15 + 1.15 * Math.pow(Math.random(), 0.9), a = Math.random() * TAU, r = squeeze(au);
-    o.position.set(Math.cos(a) * r, (Math.random() + Math.random() - 1) * 5, Math.sin(a) * r);
-    o.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
-    o.scale.setScalar(0.035 + 0.2 * Math.pow(Math.random(), 5));
-    o.updateMatrix(); mesh.setMatrixAt(i, o.matrix);
-    mesh.setColorAt(i, c.setHSL(0.07 + Math.random() * 0.03, 0.12 + Math.random() * 0.15, 0.45 + Math.random() * 0.3));
+    pos.set([Math.cos(a) * r, (Math.random() + Math.random() - 1) * 60, Math.sin(a) * r], i * 3);
+    c.setHSL(0.07 + Math.random() * 0.03, 0.15 + Math.random() * 0.15, 0.5).multiplyScalar(0.25 + Math.pow(Math.random(), 6) * 1.2); col.set([c.r, c.g, c.b], i * 3);
   }
-  mesh.frustumCulled = false;
-  return mesh;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('tint', new THREE.BufferAttribute(col, 3));
+  const p = new THREE.Points(g, dotMaterial('attribute vec3 tint;', 'tint', 'clamp(260./-mv.z,1.3,5.)'));
+  p.frustumCulled = false;
+  return p;
+}
+// Круглая точка заданного размера в пикселях
+export function dotMaterial(head, color, size) {
+  return new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { dpr: { value: 1 } },
+    vertexShader: `${head} uniform float dpr; varying vec3 c; void main(){ vec4 mv=modelViewMatrix*vec4(position,1.); c=${color}; gl_Position=projectionMatrix*mv; gl_PointSize=${size}*dpr; }`,
+    fragmentShader: 'varying vec3 c; void main(){ float d=length(gl_PointCoord-.5)*2.; gl_FragColor=vec4(c*exp(-d*d*3.)*(1.-smoothstep(.8,1.,d)),1.); }',
+  });
+}
+// Далёкая планета в настоящем размере меньше пикселя: рисуем её светящейся точкой, как на небе
+function makeDots(bodies) {
+  const g = new THREE.BufferGeometry(), n = bodies.length, col = new Float32Array(n * 3);
+  bodies.forEach((b, i) => new THREE.Color(b.color).toArray(col, i * 3));
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  g.setAttribute('tint', new THREE.BufferAttribute(col, 3)); g.setAttribute('glow', new THREE.BufferAttribute(new Float32Array(n), 1));
+  const p = new THREE.Points(g, dotMaterial('attribute vec3 tint; attribute float glow;', 'tint*glow*1.6', '7.'));
+  p.frustumCulled = false; p.bodies = bodies;
+  return p;
 }
 
 function makeTail() {
@@ -198,7 +217,7 @@ function makeTail() {
         vec3 u=normalize(cross(away,vec3(.13,.97,.2))), v=cross(away,u); float a=seed.y*6.283, w=sqrt(seed.z)*mix(.08+t*len*.075,.04+t*len*.02,ion);
         vec3 p=away*s*mix(.72,1.,ion)+lag*(1.-ion)*t*t*len*.42+(u*cos(a)+v*sin(a))*w;
         vec4 mv=modelViewMatrix*vec4(p,1.); gl_Position=projectionMatrix*mv;
-        float sz=dpr*(90.+t*620.)/-mv.z; gl_PointSize=clamp(sz,1.5*dpr,120.*dpr);
+        float sz=dpr*(90.+t*620.)*4./-mv.z; gl_PointSize=clamp(sz,1.5*dpr,120.*dpr);
         float f=pow(1.-t,1.6)*smoothstep(0.,.02,t); c=mix(vec3(.95,.78,.52),vec3(.32,.62,1.),ion)*f*mix(.022,.034,ion)*clamp(120.*dpr/sz,.25,1.)*(1.+smoothstep(12.*dpr,3.*dpr,sz)*1.6); }`,
     fragmentShader: 'varying vec3 c; void main(){ float d=length(gl_PointCoord-.5)*2.; gl_FragColor=vec4(c*exp(-d*d*3.5),1.); }',
   });
@@ -230,10 +249,12 @@ export function orbitLine(points, color) {
   return l;
 }
 
+const TAIL = 4; // во столько раз хвост и кома больше, чем задано в шейдере
+
 export class World {
   constructor(scene) {
     this.scene = scene;
-    this.bodies = BODIES.map((def) => ({ ...def, def, pos: new THREE.Vector3(), delta: new THREE.Vector3(), au: [0, 0, 0], spinA: null, orbA: null }));
+    this.bodies = BODIES.map((def) => ({ ...def, def, pos: new THREE.Vector3(), delta: new THREE.Vector3(), au: [0, 0, 0], spinA: null, orbA: null, long: null }));
     this.byId = Object.fromEntries(this.bodies.map((b) => [b.id, b]));
     this.time = 0;
   }
@@ -257,9 +278,12 @@ export class World {
     scene.add(this.sky);
 
     const light = new THREE.PointLight('#fff2df', 3.4, 0, 0);
-    scene.add(light, new THREE.AmbientLight('#5a6a90', 0.22));
+    const dim = new THREE.AmbientLight('#5a6a90', 0.22);
+    light.layers.enable(1); dim.layers.enable(1); // светят и в проходе крупного плана
+    scene.add(light, dim);
     this.belt = makeBelt();
-    scene.add(this.belt);
+    this.dots = makeDots(this.bodies.filter((b) => b.id !== 'sun'));
+    scene.add(this.belt, this.dots);
 
     const sphere = new THREE.SphereGeometry(1, 128, 80), glow = glowTexture();
     for (const b of this.bodies) {
@@ -278,7 +302,8 @@ export class World {
         b.line = orbitLine(orbitPoints(b.def, 9500, b.comet ? 1024 : 512).map((p) => V(toScene(p))), b.color);
         scene.add(b.line);
       } else if (b.orbit) {
-        const pts = Array.from({ length: 129 }, (_, i) => this.moonOffset(b, (i / 128) * TAU, 0));
+        b.track?.turn(EPOCH);
+        const pts = Array.from({ length: 257 }, (_, i) => (b.track ? b.track.point((i / 256) * TAU, new THREE.Vector3()) : this.moonOffset(b, (i / 256) * TAU, 0)));
         b.line = orbitLine(pts, b.color);
         this.byId[b.parent].group.add(b.line);
       }
@@ -289,7 +314,7 @@ export class World {
     const file = `${name}.webp`;
     const t = await new THREE.TextureLoader().loadAsync(new URL(`../img/${this.small && BIG.has(file) ? `${name}-2k.webp` : file}`, import.meta.url).href);
     t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8;
-    await t.image.decode?.().catch(() => {}); // распаковываем заранее, чтобы кадр не дёрнулся
+    await Promise.race([t.image.decode?.().catch(() => {}), new Promise((r) => setTimeout(r, 1500))]); // распаковываем заранее, чтобы кадр не дёрнулся; в скрытой вкладке браузер с этим тянет, поэтому ждём недолго
     this.renderer.initTexture(t);
     return (this.tex[name] = t);
   }
@@ -311,7 +336,7 @@ export class World {
   buildSun(b, sphere) {
     b.mesh = new THREE.Mesh(sphere, new THREE.ShaderMaterial({
       uniforms: { time: { value: 0 } },
-      vertexShader: 'varying vec3 vN,vP,vO; void main(){ vO=position; vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }',
+      vertexShader: 'varying vec3 vN,vP,vO; void main(){ vO=position; vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
       fragmentShader: SUN_FRAG,
     }));
     b.mesh.scale.setScalar(b.R);
@@ -326,7 +351,7 @@ export class World {
 
   buildPlanet(b, sphere, glow) {
     const u = {
-      pole: { value: b.P }, center: { value: b.pos }, R: { value: b.R }, time: { value: 0 },
+      pole: { value: b.P }, center: { value: b.pos }, R: { value: b.ringR ?? b.R }, time: { value: 0 },
       gain: { value: { uranus: 0.6, europa: 0.68, io: 0.74, venus: 0.75, halley: 2.6, jupiter: 0.88, saturn: 0.72 }[b.id] ?? 1 },
       atmo: { value: new THREE.Color(b.atmo ? b.atmo[0] : '#000') }, haze: { value: b.atmo ? b.atmo[1] : 0 },
       bump: { value: { earth: 5, europa: 2.5, io: 2.5 }[b.id] ?? 4.2 },
@@ -345,8 +370,8 @@ export class World {
     if (b.atmo) {
       const halo = new THREE.Mesh(sphere, new THREE.ShaderMaterial({
         side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-        uniforms: { center: u.center, atmo: u.atmo, haze: u.haze, R: u.R },
-        vertexShader: 'varying vec3 vP; void main(){ vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }',
+        uniforms: { center: u.center, atmo: u.atmo, haze: u.haze, R: { value: b.R } },
+        vertexShader: 'varying vec3 vP; void main(){ vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
         fragmentShader: HALO_FRAG,
       }));
       halo.scale.setScalar(b.R * 1.16);
@@ -356,7 +381,7 @@ export class World {
       const ring = new THREE.Mesh(new THREE.RingGeometry(b.ring[0], b.ring[1], 256, 1), new THREE.ShaderMaterial({
         side: THREE.DoubleSide, transparent: true, depthWrite: false, defines: b.id === 'uranus' ? { URANUS: 1 } : {},
         uniforms: { center: u.center, R: u.R, pole: u.pole },
-        vertexShader: 'varying vec3 vP; void main(){ vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }',
+        vertexShader: 'varying vec3 vP; void main(){ vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
         fragmentShader: `varying vec3 vP; uniform vec3 center,pole; uniform float R; ${RING}
           void main(){ vec3 p=vP-center, L=normalize(-vP), Vw=normalize(cameraPosition-vP); float r=length(p)/R, a=ringA(r);
             float t=dot(-p,L); float d=length(p+L*t)/R; float s=t>0.?smoothstep(.97,1.02,d):1.;
@@ -368,13 +393,13 @@ export class World {
             #endif
             gl_FragColor=vec4(c*c*1.35*side*(.03+.97*s),a); }`,
       }));
-      ring.scale.setScalar(b.R);
+      ring.scale.setScalar(b.ringR);
       ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), b.P);
       b.group.add(ring);
     }
     if (b.comet) {
       b.coma = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: '#c4efe6', blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
-      b.tail = makeTail();
+      b.tail = makeTail(); b.tail.scale.setScalar(TAIL);
       b.group.add(b.coma, b.tail);
     }
   }
@@ -405,13 +430,16 @@ export class World {
         const h = helio(b.def, d);
         b.au = h.p; b.pos.fromArray(toScene(h.p));
         b.line.material.uniforms.cur.value = h.E / TAU;
+      } else if (b.track) { // спутник из каталога: см. moons.js
+        const p = this.byId[b.parent], v = (this.v ??= new THREE.Vector3());
+        b.long = this.follow(snap ? null : b.long, b.track.long(d), b.track.rate, dps, dt, 2.2);
+        b.line.material.uniforms.cur.value = b.track.at(b.long, d, v) / TAU;
+        b.orbA = Math.atan2(v.dot(b.Q), v.dot(b.N));
+        b.au = p.au; b.pos.copy(v).add(p.pos);
       } else if (b.parent) {
-        const p = this.byId[b.parent];
-        const rate = TAU / b.orbit.period;
-        let exact, lat = 0;
-        if (b.id === 'moon') { const m = moonAngles(d); exact = m.lon; } else exact = b.orbit.phase * RAD + rate * d;
-        b.orbA = this.follow(b.orbA, exact, rate, dps, dt, 2.2);
-        if (b.id === 'moon') lat = 5.13 * RAD * Math.sin(b.orbA - (125.04 - 0.0529538 * d) * RAD);
+        const p = this.byId[b.parent], rate = TAU / b.orbit.period;
+        b.orbA = this.follow(b.orbA, moonAngles(d).lon, rate, dps, dt, 2.2);
+        const lat = 5.13 * RAD * Math.sin(b.orbA - (125.04 - 0.0529538 * d) * RAD);
         b.au = p.au;
         b.pos.copy(this.moonOffset(b, b.orbA, lat)).add(p.pos);
         b.line.material.uniforms.cur.value = b.orbA / TAU;
@@ -437,21 +465,30 @@ export class World {
     t.away.value.copy(c.pos).normalize();
     const h1 = V(toScene(helio(c.def, d - 1).p));
     t.lag.value.subVectors(h1, c.pos).normalize();
-    c.view = 9 + act * 26; // с хвостом комету лучше видно издалека
-    c.coma.scale.setScalar(0.9 + act * 2.4);
+    c.view = 9 + act * 131; // с хвостом комету лучше видно издалека
+    c.coma.scale.setScalar(0.9 + act * 11);
     c.coma.material.opacity = 0.14 + act * 0.42;
   }
 
-  faceCamera(cam, dpr) {
+  // px: сколько пикселей занимает тело размером 1 на расстоянии 1
+  faceCamera(cam, dpr, px) {
+    const at = this.dots.geometry.attributes;
+    this.dots.bodies.forEach((b, i) => {
+      const r = (b.R / cam.position.distanceTo(b.pos)) * px;
+      at.position.setXYZ(i, b.pos.x, b.pos.y, b.pos.z);
+      at.glow.setX(i, (b.parent ? 0.35 : 1) * (1 - THREE.MathUtils.smoothstep(r, 0.8, 2.6)));
+    });
+    at.position.needsUpdate = at.glow.needsUpdate = true;
+    this.belt.material.uniforms.dpr.value = this.dots.material.uniforms.dpr.value = dpr;
     this.sky.position.copy(cam.position);
     this.corona.quaternion.copy(cam.quaternion);
     this.stars.material.uniforms.dpr.value = dpr;
     this.byId.halley.tail.material.uniforms.dpr.value = dpr;
     for (const b of this.bodies) {
       if (!b.orbit) continue;
-      const near = cam.position.distanceTo(this.byId[b.parent].pos);
-      b.line.visible = near < 130;
-      b.line.material.uniforms.alpha.value = 0.6 * THREE.MathUtils.clamp((130 - near) / 60, 0, 1);
+      const near = cam.position.distanceTo(this.byId[b.parent].pos), far = b.orbit.r * 7;
+      b.line.visible = near < far;
+      b.line.material.uniforms.alpha.value = 0.6 * THREE.MathUtils.clamp((far - near) / (far * 0.4), 0, 1);
     }
   }
 }
