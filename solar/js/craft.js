@@ -1,5 +1,6 @@
-// Настоящие аппараты: МКС, «Вояджеры», марсоходы. Модели собраны из простых форм и сильно увеличены.
+// Настоящие аппараты: МКС, «Вояджеры», марсоходы. Модели собраны из простых форм и сильно увеличены, высота орбиты МКС настоящая (420 км).
 import * as THREE from 'three';
+import { UNIT } from './data.js';
 import { RAD, TAU, toScene } from './astro.js';
 
 // Путь «Вояджеров»: [сутки от J2000, x, y, z в а.е.], эклиптика, Солнце в центре. Источник: JPL Horizons.
@@ -8,7 +9,7 @@ const V2 = [[-8166, 0.88, -0.49, 0], [-8106, 0.99, 0.77, 0.1], [-8046, 0.53, 1.7
 
 const at = (y, m, d) => Date.UTC(y, m - 1, d);
 const DEFS = [
-  { id: 'iss', parent: 'earth', since: at(1998, 11, 20), R: 0.09, color: '#cfe0ff', orbit: { r: 1.72, inc: 51.64, period: 0.0645 } },
+  { id: 'iss', parent: 'earth', since: at(1998, 11, 20), R: 0.09, color: '#cfe0ff', orbit: { r: 6791 * UNIT, inc: 51.64, period: 0.0645 } },
   { id: 'curiosity', parent: 'mars', since: at(2012, 8, 6), R: 0.035, color: '#ffc9a3', place: [-4.59, 137.44] },
   { id: 'perseverance', parent: 'mars', since: at(2021, 2, 18), R: 0.035, color: '#ffc9a3', place: [18.44, 77.45] },
   { id: 'voyager1', since: at(1977, 9, 8), R: 0.09, color: '#ffe2a6', path: V1 },

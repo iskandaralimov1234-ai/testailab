@@ -19,6 +19,41 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='8' fill='%23ffb454'/%3E%3Cellipse cx='16' cy='16' rx='15' ry='5' fill='none' stroke='%23f2ead9' stroke-width='1.6' transform='rotate(-24 16 16)'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{"imports":{"three":"../assets/vendor/three/three.module.js","three/addons/":"../assets/vendor/three/"}}</script>
+<!-- Просим все файлы сразу, а не по цепочке: так игра открывается быстрее -->
+<script>try{let l=new URLSearchParams(location.search).get('lang')||localStorage.getItem('solar.lang')||(navigator.languages||[]).map(function(c){return c.slice(0,2).toLowerCase()}).find(function(c){return /^(ru|uz|en)$/.test(c)})||'ru';if(/^(ru|uz|en)$/.test(l)){const e=document.createElement('link');e.rel='modulepreload';e.href='js/lang/'+l+'.js';document.head.append(e)}}catch(e){}</script>
+<link rel="modulepreload" href="js/main.js">
+<link rel="modulepreload" href="../assets/vendor/three/three.module.js">
+<link rel="modulepreload" href="../assets/vendor/three/three.core.js">
+<link rel="modulepreload" href="../assets/vendor/three/postprocessing/EffectComposer.js">
+<link rel="modulepreload" href="../assets/vendor/three/shaders/CopyShader.js">
+<link rel="modulepreload" href="../assets/vendor/three/postprocessing/ShaderPass.js">
+<link rel="modulepreload" href="../assets/vendor/three/postprocessing/Pass.js">
+<link rel="modulepreload" href="../assets/vendor/three/postprocessing/MaskPass.js">
+<link rel="modulepreload" href="../assets/vendor/three/postprocessing/RenderPass.js">
+<link rel="modulepreload" href="../assets/vendor/three/postprocessing/UnrealBloomPass.js">
+<link rel="modulepreload" href="../assets/vendor/three/shaders/LuminosityHighPassShader.js">
+<link rel="modulepreload" href="../assets/vendor/three/postprocessing/OutputPass.js">
+<link rel="modulepreload" href="../assets/vendor/three/shaders/OutputShader.js">
+<link rel="modulepreload" href="js/data.js">
+<link rel="modulepreload" href="js/astro.js">
+<link rel="modulepreload" href="js/world.js">
+<link rel="modulepreload" href="js/tiny.js">
+<link rel="modulepreload" href="js/moons-data.js">
+<link rel="modulepreload" href="js/moons.js">
+<link rel="modulepreload" href="js/rock.js">
+<link rel="modulepreload" href="js/catalog.js">
+<link rel="modulepreload" href="js/i18n.js">
+<link rel="modulepreload" href="js/ship.js">
+<link rel="modulepreload" href="js/audio.js">
+<link rel="modulepreload" href="js/birthday.js">
+<link rel="modulepreload" href="js/craft.js">
+<link rel="modulepreload" href="js/race.js">
+<link rel="modulepreload" href="js/quiz.js">
+<link rel="modulepreload" href="js/coach.js">
+<link rel="modulepreload" href="js/school.js">
+<link rel="modulepreload" href="js/voice.js">
+<link rel="modulepreload" href="js/lang/moons.js">
+<link rel="modulepreload" href="js/missions.js">
 </head>
 <body data-mode="intro">
 <canvas id="view" data-ta="view" aria-label="Трёхмерная модель Солнечной системы"></canvas>
@@ -28,7 +63,7 @@
 <section id="intro">
   <div id="langs" role="group" data-ta="language"></div>
   <h1><span data-t="h1a">Солнечная</span><br><span data-t="h1b">система</span></h1>
-  <p data-t="lead">Летайте между планетами, крутите время вперёд и назад. Планеты стоят там, где они находятся прямо сейчас.</p>
+  <p data-t="lead">Летайте между планетами, крутите время вперёд и назад. Планеты и 460 спутников стоят там, где они находятся прямо сейчас.</p>
   <div class="load"><div class="track"><div id="loadFill"></div></div><span id="loadText" role="status">Загружаем</span></div>
   <div class="start">
     <button id="goShared" class="main" hidden></button>
@@ -63,7 +98,7 @@
   <p id="cType"></p>
   <h2 id="cName"></h2>
   <p id="cText"></p>
-  <div class="tools"><button id="cSay" data-t="listen"></button><button id="cQuiz" data-t="quiz"></button><button id="cLink" data-t="link"></button></div>
+  <div class="tools"><button id="cSay" data-t="listen"></button><button id="cQuiz" data-t="quiz"></button><button id="cLink" data-t="link"></button><button id="cMoons" hidden></button></div>
   <dl id="cFacts"></dl>
   <dl id="cLive"></dl>
 </article>
@@ -114,6 +149,15 @@
   <p class="fine" data-t="helpFine"></p>
   <label class="pick"><span data-t="language"></span><select id="langSel"></select></label>
   <form method="dialog"><button class="main" data-t="ok"></button><button type="button" id="coachAgain" class="plain" data-t="coachAgain"></button><button type="button" id="reset" class="plain" data-t="reset"></button></form>
+</dialog>
+
+<dialog id="moons">
+  <h2 data-t="moonsH"></h2>
+  <div id="mTabs" role="group" data-ta="moonsH"></div>
+  <input id="mFind" type="search" data-ta="moonsFind" autocomplete="off">
+  <p id="mHead"></p>
+  <div id="mRows"></div>
+  <form method="dialog"><button type="button" id="mWhole" class="main"></button><button class="plain" data-t="close"></button></form>
 </dialog>
 
 <dialog id="missions">

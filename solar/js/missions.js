@@ -11,11 +11,11 @@ export const MISSIONS = [
   { id: 'rings',
     test: ({ S, B }, m) => {
       const s = B.saturn, h = rel.subVectors(S.pos, s.pos).dot(s.P), r = Math.sqrt(Math.max(0, rel.lengthSq() - h * h)) / s.R;
-      const hit = m.prev !== undefined && Math.abs(h) < 6 && Math.sign(h) !== Math.sign(m.prev) && r > 1.2 && r < 2.3;
+      const hit = m.prev !== undefined && Math.abs(h) < 20 && Math.sign(h) !== Math.sign(m.prev) && r > 1.2 && r < 2.3;
       m.prev = h; return hit;
     } },
   { id: 'low', hold: 5,
-    test: ({ S, B }) => S.pos.distanceTo(B.mars.pos) < B.mars.R * 1.45 },
+    test: ({ S, B }) => S.pos.distanceTo(B.mars.pos) < B.mars.R * 1.45 + 0.2 },
   { id: 'eclipse', hold: 1,
     test: ({ S, B }) => {
       const d = S.pos.length(); dir.copy(S.pos).negate().normalize();
@@ -26,20 +26,20 @@ export const MISSIONS = [
       });
     } },
   { id: 'belt', hold: 0.6,
-    test: ({ S }) => { const r = Math.hypot(S.pos.x, S.pos.z); return S.vel > 8 && r > 91 && r < 117 && Math.abs(S.pos.y) < 6; } },
+    test: ({ S }) => { const r = Math.hypot(S.pos.x, S.pos.z); return S.vel > 90 && r > 1095 && r < 1390 && Math.abs(S.pos.y) < 70; } },
   { id: 'family', hold: 0.8,
-    test: ({ B, W, H }) => B.jupiter.scr?.r > 22 && ['jupiter', 'io', 'europa', 'ganymede', 'callisto'].every((id) => {
+    test: ({ B, W, H }) => B.jupiter.scr?.r > 5 && ['jupiter', 'io', 'europa', 'ganymede', 'callisto'].every((id) => {
       const s = B[id].scr; return s.z > 0 && s.x > 0 && s.x < W && s.y > 0 && s.y < H && (id === 'jupiter' || s.z < B.jupiter.scr.z || Math.hypot(s.x - B.jupiter.scr.x, s.y - B.jupiter.scr.y) > B.jupiter.scr.r);
     }) },
-  { id: 'fast', test: ({ S }) => S.vel > 85 },
+  { id: 'fast', test: ({ S }) => S.vel > 1000 },
   { id: 'burn', test: ({ S, B }) => S.pos.length() < B.sun.R * 1.55 },
   { id: 'back', hold: 1.5,
-    test: ({ S, B }) => S.pos.length() > 385 && facing(S, B.sun) > 0.97 },
+    test: ({ S, B }) => S.pos.length() > 4700 && facing(S, B.sun) > 0.97 },
   { id: 'tail', hold: 0.6,
     test: ({ S, B }) => {
       const h = B.halley; if (!h.tail?.visible) return false;
       rel.subVectors(S.pos, h.pos); dir.copy(h.pos).normalize(); const a = rel.dot(dir);
-      return a > 1.5 && a < 18 && rel.addScaledVector(dir, -a).length() < 0.35 + a * 0.06;
+      return a > 6 && a < 72 && rel.addScaledVector(dir, -a).length() < 1.4 + a * 0.06;
     } },
   { id: 'edge' },
   { id: 'birth' },

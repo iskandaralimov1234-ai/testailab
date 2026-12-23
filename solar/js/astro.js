@@ -7,7 +7,7 @@ const OBLIQ = 23.43928 * RAD;
 // Сутки от эпохи J2000
 export const daysFromMs = (ms) => ms / 86400000 - 10957.5;
 
-function solveKepler(M, e) {
+export function solveKepler(M, e) {
   M = ((M % TAU) + TAU) % TAU;
   let E = e > 0.8 ? Math.PI : M + e * Math.sin(M);
   for (let k = 0; k < 40; k++) {
@@ -51,8 +51,9 @@ export function orbitPoints(def, d, n) {
   return Array.from({ length: n + 1 }, (_, k) => fromE(o, (k / n) * TAU));
 }
 
-// Расстояния сжаты (степень 0,55), направления настоящие
-export const squeeze = (r) => 60 * Math.pow(r, 0.55);
+// Расстояния от Солнца сжаты (степень 0,55), направления настоящие. 720 выбрано так,
+// чтобы Солнце в настоящую величину поместилось внутри орбиты Меркурия, а орбита Луны не задела Венеру
+export const squeeze = (r) => 720 * Math.pow(r, 0.55);
 
 // Эклиптика → оси сцены (Y вверх)
 export function toScene([x, y, z]) {
