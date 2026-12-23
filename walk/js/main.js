@@ -1,5 +1,5 @@
 import { Walker, PRESETS, plan, ground, LIMIT } from './body.js';
-import { Evolution } from './evo.js';
+import { Evolution, SHOW } from './evo.js';
 import { creature, scene, brain, FAM, INK, SKY } from './draw.js';
 import { encode, decode } from './share.js';
 import { T } from './lang.js';
@@ -15,18 +15,18 @@ const S = { kind: 'biped', name: null, cond: {}, speed: 1, last: 1, skip: 0, ski
 let evo, busy = false;
 const name = () => S.name || t.names[S.kind] || t.own;
 
-function run(design, w, cond) { const k = new Walker(design, plan(design), w, cond); while (!k.dead) k.frame(); return k.dist; }
+function run(design, w, cond) { const k = new Walker(design, plan(design), w, cond, SHOW); while (!k.dead) k.frame(); return k.dist; }
 // На поле выходит лучший на эту минуту, а рядом бегун друга
 function show() {
   const c = evo.champs.at(-1) || { gen: 0, w: evo.zero };
-  S.show = { gen: c.gen, w: new Walker(evo.design, evo.P, c.w, S.cond) }; S.cam = 0; S.rest = 0;
-  S.rivalWalker = S.rival && new Walker(S.rival.design, plan(S.rival.design), S.rival.w, S.cond);
+  S.show = { gen: c.gen, w: new Walker(evo.design, evo.P, c.w, S.cond, SHOW) }; S.cam = 0; S.rest = 0;
+  S.rivalWalker = S.rival && new Walker(S.rival.design, plan(S.rival.design), S.rival.w, S.cond, SHOW);
   if (c.gen && S.say[0] === 's0') say('s1');
   ui();
 }
 
 function start(design, kind, nm) {
-  Object.assign(S, { kind, name: nm, best: null, mark: 0, marks: [], race: null, skip: 0, wait: 0, beat: false });
+  Object.assign(S, { kind, name: nm, best: null, tried: null, beyond: false, mark: 0, marks: [], race: null, skip: 0, wait: 0, beat: false });
   evo = new Evolution(design, S.cond);
   say(...(S.rival ? ['rival', S.rival.name, num(S.rivalDist)] : ['s0'])); show();
 }
@@ -37,23 +37,27 @@ async function learn() {
   const e = evo; busy = true;
   const c = await e.step().catch((x) => { console.error(x); return null; }); busy = false;
   if (!c || e !== evo) return;
-  if (!S.best || c.dist > S.best.dist) S.best = { w: c.w, dist: c.dist, cond: c.cond, design: e.design };
+  if (c.w !== S.tried) { // новый чемпион: узнаём в фоне, сколько он пробежит до падения
+    S.tried = c.w;
+    e.far(c.w, c.cond).then((d) => { if (e === evo && c.cond === S.cond && (!S.best || d > S.best.dist)) { S.best = { w: c.w, dist: d, cond: c.cond, design: e.design }; ui(); } });
+  }
   if (S.skip && !--S.skip) jump();
   else if (S.skip && performance.now() - S.reel > 1500) { S.reel = performance.now(); show(); } // при перемотке видно, как меняется походка
   else ui();
   if (S.skip && S.speed && !document.querySelector('dialog[open]')) learn(); // при перемотке кадров не ждём
 }
 function jump() { S.skip = 0; S.wait = 0; say('sjump', evo.log.length); show(); }
-const MARKS = [100, 75, 50, 40, 30, 20, 10, 5];
+const MARKS = [1000, 750, 500, 400, 300, 200, 150, 100, 75, 50, 40, 30, 20, 10, 5];
 function remark(d) { // объявляем то, что зритель видит сейчас на поле
   if (S.rival && !S.beat && d > Math.max(3, S.rivalDist)) { S.beat = true; say('beat', S.rival.name); }
+  if (S.show.w.t > LIMIT && !S.beyond) { S.beyond = true; if (S.say[0] !== 'beat') say('beyond'); }
   const m = MARKS.find((v) => d >= v); if (m > S.mark) { S.mark = m; if (S.say[0] !== 'beat') say('sm', m); }
 }
 
 function startRace() {
   const c = evo.champs.filter((k, i, a) => !i || k.w !== a[i - 1].w), n = Math.min(4, c.length), pick = [{ gen: 0, w: evo.zero }];
   for (let i = 0; i < n; i++) pick.push(c[Math.round(((i / Math.max(1, n - 1)) ** 1.3) * (c.length - 1))]);
-  S.race = [...new Set(pick)].map((k, i) => ({ gen: k.gen, fam: i, w: new Walker(evo.design, evo.P, k.w, S.cond) }));
+  S.race = [...new Set(pick)].map((k, i) => ({ gen: k.gen, fam: i, w: new Walker(evo.design, evo.P, k.w, S.cond, SHOW) }));
   S.skip = 0; S.cam = 0; S.rest = 0; if (S.speed !== 1) setSpeed(1); say('srace'); ui();
 }
 function endRace() { S.race = null; say('sback'); show(); }
@@ -68,6 +72,7 @@ function ui() {
   $('genWord').textContent = S.race ? t.race : t.gen; $('gen').textContent = S.race ? '' : S.show.gen;
   group($('speeds'), [[0, '❚❚', t.pause], [1, '1×'], [4, '4×'], [16, '16×']].map(([v, x, a]) => btn(x, S.speed === v, () => setSpeed(v), a || `${t.speed} ${x}`)));
   group($('conds'), ['hills', 'ice', 'wind'].map((k) => btn(t[k], S.cond[k], () => toggle(k))));
+  $('next').textContent = t.next; $('next').hidden = !!S.race;
   $('skip').textContent = S.skip ? t.stop(S.skipAll - S.skip, S.skipAll) : t.skip(10); $('skip100').textContent = t.skip(100); $('skip100').hidden = !!S.skip; $('skip').disabled = $('skip100').disabled = !!S.race;
   const ready = evo.champs.length >= 5; $('race').disabled = !ready; $('race').textContent = S.race ? t.back : ready ? t.race : t.raceSoon;
   $('rec').textContent = S.race || !S.best ? '' : `${t.record}: ${num(S.best.dist)} ${t.m}`;
@@ -75,7 +80,7 @@ function ui() {
   drawHist();
 }
 function toggle(k) {
-  S.cond = { ...S.cond, [k]: !S.cond[k] }; S.best = null; S.beat = false; S.mark = 0; S.marks.push(evo.log.length);
+  S.cond = { ...S.cond, [k]: !S.cond[k] }; S.best = null; S.tried = null; S.beat = false; S.mark = 0; S.marks.push(evo.log.length);
   evo.setCond(S.cond);
   if (S.rival) S.rivalDist = run(S.rival.design, S.rival.w, S.cond);
   if (S.race) startRace(); else { say('scond'); show(); }
@@ -92,6 +97,7 @@ function setLang(l) {
 
 const skip = (n) => { if (S.skip) { jump(); return; } S.skip = S.skipAll = n; S.reel = performance.now(); if (!S.speed) setSpeed(S.last); ui(); };
 $('skip').onclick = () => skip(10); $('skip100').onclick = () => skip(100);
+$('next').onclick = () => { if (!S.speed) setSpeed(S.last); show(); };
 $('race').onclick = () => (S.race ? endRace() : startRace());
 $('how').onclick = $('about').onclick = () => { $('dHow').showModal(); $('dHow').scrollTop = 0; };
 for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('dialog').close();

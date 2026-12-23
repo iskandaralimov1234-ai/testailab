@@ -3,12 +3,12 @@
 // каждого веса растёт там, где перемены помогают, и сжимается там, где мешают.
 import { Walker, plan, genomeSize } from './body.js';
 
-export const POP = 50;
+export const POP = 50, SHOW = 180; // на поле бегут до падения, но не дольше 3 минут
 const START = .35, Q = 32, CHUNK = 4;
 const snap = (v) => Math.max(-127, Math.min(127, Math.round(v * Q))) / Q; // вес помещается в 1 байт ссылки
 
-export function trial(design, P, w, cond) {
-  const k = new Walker(design, P, w, cond); while (!k.dead) k.frame();
+export function trial(design, P, w, cond, limit) {
+  const k = new Walker(design, P, w, cond, limit); while (!k.dead) k.frame();
   return [k.dist + (k.dead === 'fell' ? 0 : .3) + Math.min(k.t, 6) * .04, k.dist];
 }
 
@@ -32,10 +32,10 @@ class Pool {
     this.size = 0; this.queue = []; const all = [...this.wait.values()]; this.wait.clear(); for (const f of all) f(null);
   }
   pump() { while (this.free.length && this.queue.length) this.free.pop().postMessage(this.queue.shift()); }
-  async run(design, P, cond, list) {
+  async run(design, P, cond, list, limit) {
     const parts = []; for (let i = 0; i < list.length; i += CHUNK) parts.push(list.slice(i, i + CHUNK));
-    const out = await Promise.all(parts.map((ws) => (this.size ? new Promise((ok) => { const id = ++this.id; this.wait.set(id, ok); this.queue.push({ id, design, cond, ws }); this.pump(); }) : null)));
-    for (let i = 0; i < parts.length; i++) if (!out[i]) { out[i] = parts[i].map((w) => trial(design, P, w, cond)); if (typeof document !== 'undefined') await new Promise((ok) => setTimeout(ok)); }
+    const out = await Promise.all(parts.map((ws) => (this.size ? new Promise((ok) => { const id = ++this.id; this.wait.set(id, ok); this.queue.push({ id, design, cond, ws, limit }); this.pump(); }) : null)));
+    for (let i = 0; i < parts.length; i++) if (!out[i]) { out[i] = parts[i].map((w) => trial(design, P, w, cond, limit)); if (typeof document !== 'undefined') await new Promise((ok) => setTimeout(ok)); }
     return out.flat();
   }
 }
@@ -55,6 +55,9 @@ export class Evolution {
   reset() { this.sig = 1; this.C = new Float64Array(this.n).fill(START * START); this.pc = new Float64Array(this.n); this.ps = new Float64Array(this.n); }
   gauss() { return Math.sqrt(-2 * Math.log(1 - this.r())) * Math.cos(6.283185307 * this.r()); }
   setCond(c) { this.cond = c; this.ver++; this.reset(); } // опыт остаётся, поиск снова широкий
+
+  // Сколько этот бегун пройдёт на поле, где нет двадцати секунд
+  async far(w, cond) { return (await (pool ??= new Pool()).run(this.design, this.P, cond, [w], SHOW))[0][1]; }
 
   // Одно поколение. Вернёт лучшего или null, если за это время сменилась трасса
   async step() {
