@@ -98,7 +98,7 @@
   <p id="cType"></p>
   <h2 id="cName"></h2>
   <p id="cText"></p>
-  <div class="tools"><button id="cSay" data-t="listen"></button><button id="cQuiz" data-t="quiz"></button><button id="cLink" data-t="link"></button><button id="cMoons" hidden></button></div>
+  <div class="tools"><button id="cProbe" hidden></button><button id="cSay" data-t="listen"></button><button id="cQuiz" data-t="quiz"></button><button id="cLink" data-t="link"></button><button id="cMoons" hidden></button></div>
   <dl id="cFacts"></dl>
   <dl id="cLive"></dl>
 </article>
@@ -106,6 +106,7 @@
 <div id="mid" class="ui">
   <div id="status" role="status"></div>
   <div id="scan" hidden><span id="scanName"></span><div class="track"><div id="scanFill"></div></div></div>
+  <button id="probeBtn" class="main" hidden></button>
 </div>
 <div id="toast" class="ui" role="status"></div>
 
@@ -233,6 +234,7 @@
   <form method="dialog"><button class="main" data-t="winBtn"></button></form>
 </dialog>
 
+<div id="fade" aria-hidden="true"></div>
 <noscript>Для игры нужен включённый JavaScript.</noscript>
 <script type="module" src="js/main.js"></script>
 </body>

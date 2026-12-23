@@ -139,6 +139,7 @@ export default {
     goFly: 'Kemaga oʻtirish', goMap: 'Chetdan koʻrish', goBirth: 'Tugʻilgan kun osmoni', goSchool: 'Dars uchun', goShared: '{b}, {d}: ochish',
     route: 'Yoʻnalish', of: '{a} / {b}', studied: 'oʻrganilgan', crafts: 'Apparatlar', rank: 'Unvon:', allMissions: 'Barcha topshiriqlar', birthBtn: 'Tugʻilgan kun osmoni', raceBtn: 'Poyga', schoolBtn: 'Maktab uchun',
     map: 'Umumiy koʻrinish', fly: 'Parvoz', whole: 'Butun tizim', soundOn: 'Ovoz yoqilgan', soundOff: 'Ovoz oʻchiq', help: 'Yordam',
+    probe: 'Zond yuborish: {n}', probeCard: 'Zond yuborish', probeFail: 'Zond uchmadi', probeFailP: 'Internetni tekshirib, yana urinib koʻring',
     close: 'Yopish', listen: 'Tinglash', stop: 'Toʻxtatish', quiz: 'Viktorina', link: 'Ulashish',
     noVoiceT: 'Bu til uchun ovoz yoʻq', noVoiceP: 'Brauzer faqat qurilmada ovozi oʻrnatilgan tillarda oʻqiy oladi.',
     linkT: 'Havola nusxalandi', linkP: 'Doʻstingiz aynan shu joyni shu paytda koʻradi.', linkFail: 'Havolani manzil satridan nusxalang',

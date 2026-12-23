@@ -138,6 +138,7 @@ export default {
     goFly: 'Board the ship', goMap: 'View from outside', goBirth: 'Birthday sky', goSchool: 'For lessons', goShared: 'Open {b}, {d}',
     route: 'Route', of: '{a} of {b}', studied: 'studied', crafts: 'Spacecraft', rank: 'Rank:', allMissions: 'All missions', birthBtn: 'Birthday sky', raceBtn: 'Race', schoolBtn: 'For schools',
     map: 'Map view', fly: 'Fly', whole: 'Whole system', soundOn: 'Sound on', soundOff: 'Sound off', help: 'Help',
+    probe: 'Launch a probe: {n}', probeCard: 'Launch a probe', probeFail: 'The probe did not launch', probeFailP: 'Check your connection and try again',
     close: 'Close', listen: 'Listen', stop: 'Stop', quiz: 'Quiz', link: 'Share',
     noVoiceT: 'No voice for this language', noVoiceP: 'The browser can only read aloud in languages whose voices are installed on the device.',
     linkT: 'Link copied', linkP: 'Your friend will see the same place at the same moment.', linkFail: 'Copy the link from the address bar',
