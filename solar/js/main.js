@@ -8,6 +8,8 @@ import { AU_KM, daysFromMs } from './astro.js';
 import { World } from './world.js';
 import { createShip } from './ship.js';
 import { Sound } from './audio.js';
+import { facts, poster, dateText } from './birthday.js';
+import { MISSIONS, RANKS, Missions } from './missions.js';
 
 const $ = (id) => document.getElementById(id);
 const { clamp, smoothstep, lerp } = THREE.MathUtils;
@@ -64,6 +66,12 @@ const S = {
 let found;
 try { found = new Set(JSON.parse(localStorage.getItem('solar.found') || '[]').filter((id) => world.byId[id])); } catch { found = new Set(); }
 
+const missions = new Missions((m, promoted) => {
+  sound.discover(); refreshMissions();
+  const r = RANKS[missions.rank].name;
+  toast(`Задание выполнено: ${m.name}`, promoted ? `Новое звание: ${r}. Корабль перекрашен.` : `Выполнено ${missions.done.size} из ${MISSIONS.length}`, 7000);
+});
+
 const keys = new Set();
 const pointer = { x: 0, y: 0, active: false };
 const stick = { x: 0, y: 0 };
@@ -97,6 +105,16 @@ function refreshList() {
   }
   $('count').textContent = `${found.size} из ${world.bodies.length}`;
   $('bar').style.width = `${(found.size / world.bodies.length) * 100}%`;
+}
+
+function refreshMissions() {
+  const r = missions.rank, up = RANKS[r + 1], n = missions.next;
+  ship.paint(RANKS[r].trim);
+  $('rank').textContent = RANKS[r].name;
+  $('mName').textContent = n ? n.name : 'Все задания выполнены';
+  $('mText').textContent = n ? n.text : '';
+  $('mRank').textContent = `Звание: ${RANKS[r].name}. ` + (up ? `До звания «${up.name}» осталось заданий: ${up.need - missions.done.size}.` : 'Выше некуда.');
+  $('mList').innerHTML = MISSIONS.map((m) => `<li class="${missions.done.has(m.id) ? 'done' : ''}"><i aria-hidden="true">${missions.done.has(m.id) ? '✓' : ''}</i><div><b>${m.name}</b><p>${m.text}</p></div></li>`).join('');
 }
 
 const nf = (x, d = 0) => x.toLocaleString('ru-RU', { maximumFractionDigits: d, minimumFractionDigits: d });
@@ -197,7 +215,10 @@ function toggleMode() {
     const v = camera.position.clone().sub(f.pos);
     m.at.copy(f.pos); m.dist = v.length(); m.yaw = m.tYaw = Math.atan2(v.x, v.z); m.pitch = m.tPitch = Math.asin(clamp(v.y / m.dist, -1, 1));
     setMode('map'); overview();
-  } else { setMode('fly'); if (S.focus) flyTo(S.focus); }
+  } else { // взлетаем оттуда, где сейчас камера
+    S.pos.copy(camera.position).clampLength(0, 600); S.q.copy(camera.quaternion); S.vel = 0;
+    setMode('fly'); flyTo(S.focus);
+  }
 }
 
 // Точка прибытия: рядом с телом, с освещённой стороны
@@ -221,7 +242,7 @@ function flyTo(id) {
 // ---------- Ввод ----------
 const block = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
 addEventListener('keydown', (e) => {
-  if (S.mode === 'intro' || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (S.mode === 'intro' || document.querySelector('dialog[open]') || e.ctrlKey || e.metaKey || e.altKey) return;
   const el = document.activeElement;
   const inField = el && /INPUT|SELECT/.test(el.tagName);
   if (inField && /^(Arrow|Space|Enter)/.test(e.code)) return;
@@ -234,7 +255,7 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyM') toggleMode();
     if (e.code === 'KeyH') document.body.classList.toggle('clean');
     if (e.code === 'KeyN') $('sound').click();
-    if (e.code === 'Escape') { document.body.classList.remove('clean'); if ($('help').open) $('help').close(); else $('card').hidden = true; }
+    if (e.code === 'Escape') { document.body.classList.remove('clean'); $('card').hidden = true; }
   }
   keys.add(e.code);
 });
@@ -300,7 +321,7 @@ $('sound').textContent = sound.on ? 'Звук вкл.' : 'Звук выкл.'; $
 $('helpBtn').onclick = () => $('help').showModal();
 $('cClose').onclick = () => { $('card').hidden = true; };
 $('listBtn').onclick = () => document.body.classList.toggle('list-open');
-$('reset').onclick = () => { found.clear(); localStorage.removeItem('solar.found'); refreshList(); $('help').close(); toast('Начинаем заново', 'Все тела снова ждут исследователя.'); };
+$('reset').onclick = () => { found.clear(); localStorage.removeItem('solar.found'); missions.reset(); refreshList(); refreshMissions(); $('help').close(); toast('Начинаем заново', 'Все тела и задания снова ждут вас.'); };
 
 function begin(mode) {
   sound.start();
@@ -319,6 +340,35 @@ function begin(mode) {
 $('goFly').onclick = () => begin('fly');
 $('goMap').onclick = () => begin('map');
 
+// ---------- День рождения ----------
+const openDialog = (id) => { keys.clear(); pointer.active = false; document.body.classList.remove('list-open'); $(id).showModal(); $(id).scrollTop = 0; };
+$('missionsBtn').onclick = () => openDialog('missions');
+{ const n = new Date(); $('bDate').max = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; }
+const askBirth = () => { sound.start(); openDialog('birth'); };
+$('goBirth').onclick = askBirth; $('birthBtn').onclick = askBirth;
+let card = null;
+$('birthForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const [y, m, d] = $('bDate').value.split('-').map(Number), ms = Date.UTC(y, m - 1, d, 12), name = $('bName').value.trim();
+  $('birth').close();
+  if (S.mode === 'intro') begin('map'); else if (S.mode === 'fly') toggleMode(); else overview();
+  S.ms = ms; S.snap = true; setRate(0); stepWorld(0);
+  const canvas = await poster(world, ms, name), blob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
+  if (card) URL.revokeObjectURL(card.url);
+  card = { url: URL.createObjectURL(blob), file: new File([blob], `nebo-${$('bDate').value}.png`, { type: 'image/png' }) };
+  $('pImg').src = card.url;
+  $('pTitle').textContent = name ? `${name}, вот ваше небо` : 'Ваше небо';
+  $('pDate').textContent = dateText(ms);
+  $('pFacts').innerHTML = facts(world.byId, ms).list.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+  $('pSave').href = card.url; $('pSave').download = card.file.name;
+  $('pShare').hidden = !navigator.canShare?.({ files: [card.file] });
+  openDialog('poster');
+  missions.complete('birth');
+};
+$('pShare').onclick = () => navigator.share({ files: [card.file], title: 'Моё небо' }).catch(() => {});
+$('pLook').onclick = () => $('poster').close();
+$('pAgain').onclick = () => { $('poster').close(); openDialog('birth'); };
+
 // ---------- Кадр ----------
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), q1 = new THREE.Quaternion(), m1 = new THREE.Matrix4(), eul = new THREE.Euler();
 const FWD = new THREE.Vector3(0, 0, -1);
@@ -326,7 +376,7 @@ const FWD = new THREE.Vector3(0, 0, -1);
 function stepWorld(dt) {
   const r = Math.sign(S.rate) * RATES[Math.abs(S.rate)].s;
   let ms = S.ms + r * dt * 1000;
-  if (ms < T_MIN || ms > T_MAX) { ms = clamp(ms, T_MIN, T_MAX); setRate(0); toast('Край шкалы времени', 'Орбиты здесь рассчитаны с 1800 по 2100 год.'); }
+  if (ms < T_MIN || ms > T_MAX) { ms = clamp(ms, T_MIN, T_MAX); setRate(0); missions.complete('edge'); toast('Край шкалы времени', 'Орбиты здесь рассчитаны с 1800 по 2100 год.'); }
   S.ms = ms;
   world.update(daysFromMs(ms), r / 86400, dt, S.snap);
   const jumped = S.snap; S.snap = false;
@@ -431,6 +481,7 @@ function stepFly(dt, jumped) {
   ship.update(world.time, dt, power, calm ? 0 : warp);
   sound.power(power);
   scan(dt);
+  if (!S.auto) missions.check(dt, { S, B: world.byId, W, H }); // автопилот задания не выполняет
 }
 
 function scan(dt) {
@@ -548,13 +599,13 @@ function frame(dt) {
 }
 
 // ---------- Запуск ----------
-setRate(1); refreshList(); resize(); setMode('intro');
+setRate(1); refreshList(); refreshMissions(); resize(); setMode('intro');
 $('events').selectedIndex = 0;
-await world.build(renderer, (k, text) => { $('loadFill').style.transform = `scaleX(${k})`; $('loadText').textContent = text; });
+await world.build(renderer, touch, (k, text) => { $('loadFill').style.transform = `scaleX(${k})`; $('loadText').textContent = text; });
 stepWorld(0);
 { const e = world.byId.earth; S.map.tYaw = Math.atan2(-e.pos.x, -e.pos.z) + 0.95; }
 frame(0.016);
 document.body.classList.add('ready');
 let last = performance.now();
 renderer.setAnimationLoop((now) => { const dt = clamp((now - last) / 1000, 0.001, 0.08); last = now; frame(dt); });
-window.__solar = { S, world, camera, frame, renderer, found, flyTo, choose, setRate, begin, toggleMode };
+window.__solar = { S, world, camera, frame, renderer, found, flyTo, choose, setRate, begin, toggleMode, missions };

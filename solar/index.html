@@ -24,6 +24,7 @@
   <div class="start">
     <button id="goFly" class="main">Сесть в корабль</button>
     <button id="goMap" class="plain">Посмотреть со стороны</button>
+    <button id="goBirth" class="plain">Небо в день рождения</button>
   </div>
 </section>
 
@@ -31,6 +32,11 @@
   <button id="listBtn"><span>Маршрут</span><b id="count"></b></button>
   <div class="track"><div id="bar"></div></div>
   <div id="list"></div>
+  <div id="goal">
+    <p>Звание: <b id="rank"></b></p>
+    <strong id="mName"></strong><p id="mText"></p>
+    <button id="missionsBtn">Все задания</button><button id="birthBtn">Небо в день рождения</button>
+  </div>
 </aside>
 
 <nav id="top" class="ui">
@@ -88,8 +94,42 @@
     <div><dt>N</dt><dd>звук</dd></div>
   </dl>
   <p>Подлетите к телу и побудьте рядом несколько секунд, чтобы изучить его. Клик по названию включает автопилот.</p>
-  <p class="fine">Положения планет, их наклон и вращение рассчитаны по данным JPL и МАС. Размеры и расстояния сжаты: в настоящем масштабе планеты были бы невидимыми точками. Орбиты спутников и кометы упрощены. Земля показана по снимкам NASA, остальные поверхности нарисованы алгоритмом.</p>
+  <p class="fine">Положения планет, их наклон и вращение рассчитаны по данным JPL и МАС. Размеры и расстояния сжаты: в настоящем масштабе планеты были бы невидимыми точками. Орбиты спутников и кометы упрощены. Земля показана по снимкам NASA. Карты остальных планет и Луны: Solar System Scope, CC BY 4.0. Спутники Юпитера, Титан, Плутон и комета нарисованы алгоритмом.</p>
   <form method="dialog"><button class="main">Понятно</button><button type="button" id="reset" class="plain">Сбросить прогресс</button></form>
+</dialog>
+
+<dialog id="missions">
+  <h2>Задания</h2>
+  <p id="mRank"></p>
+  <ul id="mList"></ul>
+  <form method="dialog"><button class="main">Лететь</button></form>
+</dialog>
+
+<dialog id="birth">
+  <h2>Небо в день рождения</h2>
+  <p>Покажем, где были планеты и Луна в этот день, и нарисуем картинку, которую можно сохранить.</p>
+  <form id="birthForm">
+    <label>Дата рождения<input id="bDate" type="date" min="1900-01-01" required></label>
+    <label>Имя на картинке, если хотите<input id="bName" type="text" maxlength="24" autocomplete="off"></label>
+    <p class="fine">Имя и дата остаются на вашем устройстве.</p>
+    <button class="main">Показать небо</button>
+    <button type="button" class="plain" onclick="this.closest('dialog').close()">Отмена</button>
+  </form>
+</dialog>
+
+<dialog id="poster">
+  <img id="pImg" alt="Картинка с положением планет в выбранный день" width="1080" height="1350">
+  <div>
+    <h2 id="pTitle"></h2>
+    <p id="pDate"></p>
+    <dl id="pFacts"></dl>
+    <div class="acts">
+      <a id="pSave" class="main">Сохранить картинку</a>
+      <button id="pShare" class="plain">Поделиться</button>
+      <button id="pLook" class="plain">Посмотреть в 3D</button>
+      <button id="pAgain" class="plain">Другая дата</button>
+    </div>
+  </div>
 </dialog>
 
 <dialog id="win">

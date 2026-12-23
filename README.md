@@ -28,10 +28,12 @@ python -m http.server 8000
 | `solar/js/data.js` | данные о телах, скорости времени, события |
 | `solar/js/world.js` | планеты, кольца, Солнце, комета, звёзды |
 | `solar/js/ship.js` | корабль |
+| `solar/js/birthday.js` | «Небо в день рождения»: факты и картинка |
+| `solar/js/missions.js` | задания и звания |
 | `solar/js/audio.js` | синтез звука |
 | `solar/js/main.js` | управление, камера, интерфейс |
-| `tools/textures.js` | генератор поверхностей (игра использует готовые картинки) |
+| `tools/textures.js` | генератор поверхностей спутников, Плутона, комет, облаков и неба (игра использует готовые картинки) |
 
 ### Чужие материалы
 
-[three.js](https://threejs.org) (MIT), карты Земли на основе снимков NASA из пакета [three-globe](https://github.com/vasturiano/three-globe) (MIT), шрифты Unbounded и Onest (OFL). Тексты лицензий: `assets/licenses/`.
+[three.js](https://threejs.org) (MIT), карты Земли на основе снимков NASA из пакета [three-globe](https://github.com/vasturiano/three-globe) (MIT), карты Меркурия, Венеры, Луны, Марса, Юпитера, Сатурна, Урана и Нептуна: [Solar System Scope](https://www.solarsystemscope.com/textures/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), уменьшены, у части изменена насыщенность), рельеф Луны: NASA SVS CGI Moon Kit, шрифты Unbounded и Onest (OFL). Тексты лицензий: `assets/licenses/`.

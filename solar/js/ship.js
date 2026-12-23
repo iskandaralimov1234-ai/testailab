@@ -8,6 +8,8 @@ export function createShip() {
   const trim = new THREE.MeshStandardMaterial({ color: '#e8862e', metalness: 0.1, roughness: 0.5, emissive: '#e8862e', emissiveIntensity: 0.12 });
   const glass = new THREE.MeshStandardMaterial({ color: '#0d1a2b', metalness: 0.7, roughness: 0.12, emissive: '#2b6ea8', emissiveIntensity: 0.35 });
 
+  const trimFlat = trim.clone(); trimFlat.side = THREE.DoubleSide;
+
   // Корпус: профиль вращения, нос смотрит в −Z
   const prof = [[0, -1.5], [0.05, -1.42], [0.12, -1.15], [0.2, -0.7], [0.25, -0.1], [0.24, 0.45], [0.19, 0.8], [0.13, 0.86], [0, 0.86]];
   const body = new THREE.Mesh(new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 28), hull);
@@ -33,7 +35,7 @@ export function createShip() {
     g.add(wing);
     const strip = slab([[0.62, -0.13], [0.72, -0.23], [0.72, -0.72], [0.62, -0.7]], 0.045, trim);
     strip.rotation.copy(wing.rotation); strip.position.copy(wing.position); strip.scale.x = s;
-    strip.material = trim.clone(); strip.material.side = THREE.DoubleSide;
+    strip.material = trimFlat;
     g.add(strip);
     const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.105, 0.75, 20), dark);
     pod.rotation.x = Math.PI / 2; pod.position.set(s * 0.3, -0.04, 0.52);
@@ -73,6 +75,7 @@ export function createShip() {
 
   return {
     group: g, streaks,
+    paint(c) { for (const m of [trim, trimFlat]) { m.color.set(c); m.emissive.set(c); } },
     update(time, dt, power, warp) {
       const u = flameMat.uniforms;
       u.time.value = time; u.power.value += (power - u.power.value) * Math.min(1, dt * 6);

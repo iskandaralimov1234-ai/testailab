@@ -4,6 +4,7 @@ import { BODIES } from './data.js';
 import { TAU, RAD, helio, orbitPoints, toScene, axis, moonAngles, squeeze } from './astro.js';
 
 const RELIEF = new Set(['mercury', 'moon', 'mars', 'io', 'europa', 'ganymede', 'callisto', 'pluto', 'halley']);
+const BIG = new Set(['mars.webp', 'moon.webp', 'jupiter.webp']); // для телефонов есть уменьшенные карты
 const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 
 const NOISE = /* glsl */ `
@@ -236,7 +237,7 @@ export class World {
     this.time = 0;
   }
 
-  async build(renderer, onStep) {
+  async build(renderer, small, onStep) {
     const { scene } = this;
     const pause = () => new Promise((r) => setTimeout(r, 0));
     let done = 0;
@@ -244,7 +245,7 @@ export class World {
     names.push('sky.webp', 'clouds.webp', 'earth-day.jpg', 'earth-night.jpg', 'earth-relief.png');
     const tex = {};
     await Promise.all(names.map(async (f) => {
-      const t = await new THREE.TextureLoader().loadAsync(new URL(`../img/${f}`, import.meta.url).href);
+      const t = await new THREE.TextureLoader().loadAsync(new URL(`../img/${small && BIG.has(f) ? f.replace('.', '-2k.') : f}`, import.meta.url).href);
       t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8;
       tex[f.split('.')[0]] = t;
       onStep((++done / names.length) * 0.8, 'Загружаем планеты');
@@ -313,7 +314,7 @@ export class World {
   buildPlanet(b, sphere, glow) {
     const u = {
       pole: { value: b.P }, center: { value: b.pos }, R: { value: b.R }, time: { value: 0 },
-      gain: { value: { uranus: 0.6, europa: 0.68, io: 0.74, venus: 0.8, halley: 2.6, jupiter: 0.9, saturn: 0.9 }[b.id] ?? 1 },
+      gain: { value: { uranus: 0.6, europa: 0.68, io: 0.74, venus: 0.75, halley: 2.6, jupiter: 0.88, saturn: 0.72 }[b.id] ?? 1 },
       atmo: { value: new THREE.Color(b.atmo ? b.atmo[0] : '#000') }, haze: { value: b.atmo ? b.atmo[1] : 0 },
       bump: { value: { earth: 5, europa: 2.5, io: 2.5 }[b.id] ?? 4.2 },
     };
