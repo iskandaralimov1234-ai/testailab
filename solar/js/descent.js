@@ -49,7 +49,7 @@ export function descent(id) {
       const b = s ? Math.max(beta, open) : beta * (1 - (d.burnt || 0) * (1 - v / (d.v0 * 1000)));
       drag = (a.rho * v * v) / (2 * b);
     }
-    const heat = s ? 0 : d.kq * Math.sqrt(a.rho / d.nose) * v ** 3, shield = Math.min(3700, Math.max(a.T, (heat / (0.85 * SIGMA)) ** 0.25));
+    const heat = s ? 0 : d.kq * Math.sqrt(a.rho / d.nose) * v ** 3, shield = Math.min(3700, Math.max(a.T, (heat / (0.85 * SIGMA * (d.sides || 1))) ** 0.25));
     const gap = v > 1500 ? 0.25 : z < 1.5 && d.z ? 0.25 : 2;
     if (t - last >= gap && !(d.z && z <= 0.0005)) { out.push({ t, z, v, down, load: drag / G0, heat, shield, ...a, wind: pick(d.wind, z), drift, x, step }); last = t; }
     if (d.z ? z <= 0 : a.P >= d.limit) { out.push({ t, z: Math.max(z, d.z ? 0 : -1e9), v, down, load: drag / G0, heat, shield, ...a, wind: pick(d.wind, z), drift, x, step }); break; }

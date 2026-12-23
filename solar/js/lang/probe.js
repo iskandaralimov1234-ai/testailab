@@ -2,14 +2,14 @@
 export const TXT = {
   ru: {
     ui: {
-      title: 'Зонд: {n}', alt: 'Высота', alt1: 'Высота от уровня 1 бар', spd: 'Скорость', tmp: 'Температура снаружи', prs: 'Давление', wnd: 'Ветер', load: 'Перегрузка', shd: 'Тепловой щит',
+      title: 'Зонд: {n}', alt: 'Высота', alt1: 'Высота от уровня 1 бар', spd: 'Скорость', tmp: 'Температура снаружи', prs: 'Давление', wnd: 'Ветер', load: 'Перегрузка', shd: 'Тепловой щит', shdB: 'Оболочка шара',
       kms: '{n} км/с', ms: '{n} м/с', m: '{n} м', km: '{n} км', bar: '{n} бар', vacuum: 'пустота', none: 'нет', min: '{n} мин',
       air: 'Из чего состоит воздух', traces: 'Следы газов, воздуха нет', pace: 'время ускорено в {n} раз', live: 'настоящая скорость', fast: 'Быстрее ×3', skip: 'К итогу', out: 'На корабль', again: 'Ещё раз',
-      entry: 'Входим в атмосферу на скорости {v}', peak: 'Щит раскалён до {t}, перегрузка {g} g', chute: 'Раскрыт парашют, высота {z}', drogue: 'Малый парашют держит капсулу ровно, высота {z}', brake: 'Парашют отцеплен: густой воздух тормозит сам', drop: 'Парашют сброшен, чтобы падать быстрее', engine: 'Двигатели гасят скорость перед посадкой',
+      entry: 'Входим в атмосферу на скорости {v}', peak: 'Щит раскалён до {t}, перегрузка {g} g', chute: 'Раскрыт парашют, высота {z}', peakB: 'Шар нагрелся до {t}, перегрузка {g} g', float: 'Шар шириной 70 метров почти погасил скорость, теперь долго опускаемся', free: 'Зонд отцепился от шара и включил двигатели, высота {z}', drogue: 'Малый парашют держит капсулу ровно, высота {z}', brake: 'Парашют отцеплен: густой воздух тормозит сам', drop: 'Парашют сброшен, чтобы падать быстрее', engine: 'Двигатели гасят скорость перед посадкой',
       cloud: 'Облака: {n}', bar1: 'Давление как на Земле, а температура {t}', land: 'Посадка на скорости {v}', lost: 'Связь пропала: {p}, {t}', orbit: 'Воздуха нет, двигатели гасят скорость {v}', down: 'Спускаемся вертикально',
       'H₂SO₄': 'капли серной кислоты', 'H₂O': 'вода', 'NH₃': 'кристаллы аммиака', 'NH₄SH': 'гидросульфид аммония', 'CH₄': 'метановый лёд', 'H₂S': 'лёд сероводорода',
-      entryM: 'Вход', peakM: 'Самый жар', chuteM: 'Парашют', drogueM: 'Малый парашют', brakeM: 'Без парашюта', dropM: 'Без парашюта', engineM: 'Двигатели', bar1M: '1 бар', landM: 'Посадка', lostM: 'Конец связи', orbitM: 'Орбита', downM: 'Спуск',
-      endLand: 'Зонд сел', endLost: 'Связь с зондом потеряна', rTime: 'Спуск на самом деле', rLoad: 'Самая большая перегрузка', rHeat: 'Самый горячий щит', rWind: 'Самый сильный ветер', rDrift: 'Ветер отнёс зонд на',
+      floatM: 'Плавный спуск', freeM: 'Без шара', entryM: 'Вход', peakM: 'Самый жар', chuteM: 'Парашют', drogueM: 'Малый парашют', brakeM: 'Без парашюта', dropM: 'Без парашюта', engineM: 'Двигатели', bar1M: '1 бар', landM: 'Посадка', lostM: 'Конец связи', orbitM: 'Орбита', downM: 'Спуск',
+      endLand: 'Зонд сел', endLost: 'Связь с зондом потеряна', rTime: 'Спуск на самом деле', rLoad: 'Самая большая перегрузка', rHeat: 'Самый горячий щит', rHeatB: 'Самая горячая оболочка', rWind: 'Самый сильный ветер', rDrift: 'Ветер отнёс зонд на',
       known2: 'Температура, давление, ветер и состав измерены зондами на месте. Перегрузка рассчитана: с известными полётами сходится примерно до 10 %.', known1: 'На месте этого никто не измерял: данные взяты у пролётных станций и телескопов, остальное рассчитано.', drawn: 'Пейзаж нарисован программой, это не съёмка.', count: 'Зонды отправлены: {a} из {b}.',
     },
     planets: {
@@ -21,18 +21,19 @@ export const TXT = {
       saturn: ['Зонд падал мимо аммиачных облаков под кольцами. Поверхности нет, внизу только всё более плотный газ.', 'Зондов для спуска сюда не отправляли. «Кассини» в 2017 году вошёл в верхние слои и сгорел за минуты.'],
       uranus: ['Здесь один из самых холодных воздухов в Солнечной системе, около −220 °C. Метан делает его голубым.', 'Мимо Урана пролетел только «Вояджер-2» в 1986 году. Глубже 2 бар всё рассчитано.'],
       neptune: ['Здесь дуют самые быстрые ветры в Солнечной системе. Зонд уносило вбок быстрее, чем летит пассажирский самолёт.', 'Мимо Нептуна пролетел только «Вояджер-2» в 1989 году. Глубже нескольких бар всё рассчитано.'],
+      pluto: ['Воздух здесь почти в 90 тысяч раз слабее земного, парашют не поможет. Зато огромный лёгкий шар гасит скорость 14 км/с почти до 80 м/с, а двигатели нужны только в конце. Внизу равнина из азотного льда при −236 °C.', 'На Плутон ещё никто не садился. New Horizons пролетел мимо в 2015 году и измерил воздух. Шар взят из проекта посадки, который изучали для NASA в 2018 году: там получилось 30 g.'],
     },
   },
   uz: {
     ui: {
-      title: 'Zond: {n}', alt: 'Balandlik', alt1: '1 bar sathidan balandlik', spd: 'Tezlik', tmp: 'Tashqi harorat', prs: 'Bosim', wnd: 'Shamol', load: 'Ortiqcha yuk', shd: 'Issiqlik qalqoni',
+      title: 'Zond: {n}', alt: 'Balandlik', alt1: '1 bar sathidan balandlik', spd: 'Tezlik', tmp: 'Tashqi harorat', prs: 'Bosim', wnd: 'Shamol', load: 'Ortiqcha yuk', shd: 'Issiqlik qalqoni', shdB: 'Shar qobigʻi',
       kms: '{n} km/s', ms: '{n} m/s', m: '{n} m', km: '{n} km', bar: '{n} bar', vacuum: 'boʻshliq', none: 'yoʻq', min: '{n} daq',
       air: 'Havo nimadan iborat', traces: 'Gaz izlari, havo yoʻq', pace: 'vaqt {n} marta tezlashtirilgan', live: 'haqiqiy tezlik', fast: 'Tezroq ×3', skip: 'Natijaga', out: 'Kemaga qaytish', again: 'Yana bir marta',
-      entry: 'Atmosferaga {v} tezlikda kiryapmiz', peak: 'Qalqon {t} gacha qizidi, ortiqcha yuk {g} g', chute: 'Parashyut ochildi, balandlik {z}', drogue: 'Kichik parashyut kapsulani tik ushlaydi, balandlik {z}', brake: 'Parashyut uzildi: quyuq havoning oʻzi sekinlatadi', drop: 'Tezroq tushish uchun parashyut tashlandi', engine: 'Qoʻnish oldidan dvigatellar tezlikni kamaytiryapti',
+      entry: 'Atmosferaga {v} tezlikda kiryapmiz', peak: 'Qalqon {t} gacha qizidi, ortiqcha yuk {g} g', chute: 'Parashyut ochildi, balandlik {z}', peakB: 'Shar {t} gacha qizidi, ortiqcha yuk {g} g', float: 'Kengligi 70 metrli shar tezlikni deyarli soʻndirdi, endi uzoq pastga tushamiz', free: 'Zond shardan ajralib, dvigatellarni yoqdi, balandlik {z}', drogue: 'Kichik parashyut kapsulani tik ushlaydi, balandlik {z}', brake: 'Parashyut uzildi: quyuq havoning oʻzi sekinlatadi', drop: 'Tezroq tushish uchun parashyut tashlandi', engine: 'Qoʻnish oldidan dvigatellar tezlikni kamaytiryapti',
       cloud: 'Bulutlar: {n}', bar1: 'Bosim Yerdagidek, harorat esa {t}', land: '{v} tezlikda qoʻndik', lost: 'Aloqa uzildi: {p}, {t}', orbit: 'Havo yoʻq, {v} tezlikni dvigatellar kamaytiryapti', down: 'Tik pastga tushyapmiz',
       'H₂SO₄': 'sulfat kislota tomchilari', 'H₂O': 'suv', 'NH₃': 'ammiak kristallari', 'NH₄SH': 'ammoniy gidrosulfid', 'CH₄': 'metan muzi', 'H₂S': 'vodorod sulfid muzi',
-      entryM: 'Kirish', peakM: 'Eng issiq payt', chuteM: 'Parashyut', drogueM: 'Kichik parashyut', brakeM: 'Parashyutsiz', dropM: 'Parashyutsiz', engineM: 'Dvigatellar', bar1M: '1 bar', landM: 'Qoʻnish', lostM: 'Aloqa tugadi', orbitM: 'Orbita', downM: 'Tushish',
-      endLand: 'Zond qoʻndi', endLost: 'Zond bilan aloqa uzildi', rTime: 'Tushish aslida davom etadi', rLoad: 'Eng katta ortiqcha yuk', rHeat: 'Qalqonning eng yuqori harorati', rWind: 'Eng kuchli shamol', rDrift: 'Shamol zondni surdi',
+      floatM: 'Sekin tushish', freeM: 'Sharsiz', entryM: 'Kirish', peakM: 'Eng issiq payt', chuteM: 'Parashyut', drogueM: 'Kichik parashyut', brakeM: 'Parashyutsiz', dropM: 'Parashyutsiz', engineM: 'Dvigatellar', bar1M: '1 bar', landM: 'Qoʻnish', lostM: 'Aloqa tugadi', orbitM: 'Orbita', downM: 'Tushish',
+      endLand: 'Zond qoʻndi', endLost: 'Zond bilan aloqa uzildi', rTime: 'Tushish aslida davom etadi', rLoad: 'Eng katta ortiqcha yuk', rHeat: 'Qalqonning eng yuqori harorati', rHeatB: 'Qobiqning eng yuqori harorati', rWind: 'Eng kuchli shamol', rDrift: 'Shamol zondni surdi',
       known2: 'Harorat, bosim, shamol va tarkibni zondlar joyida oʻlchagan. Ortiqcha yuk hisoblangan: maʼlum parvozlardan farqi taxminan 10 %.', known1: 'Bularni hech kim joyida oʻlchamagan: maʼlumotlar yonidan oʻtgan stansiyalar va teleskoplardan olingan, qolgani hisoblangan.', drawn: 'Manzarani dastur chizgan, bu suratga olingan tasvir emas.', count: 'Yuborilgan zondlar: {a}/{b}.',
     },
     planets: {
@@ -44,18 +45,19 @@ export const TXT = {
       saturn: ['Zond halqalar ostida ammiak bulutlari yonidan tushdi. Sirt yoʻq, pastda faqat tobora zichroq gaz bor.', 'Bu yerga tushadigan zond yuborilmagan. «Kassini» 2017-yilda yuqori qatlamlarga kirib, bir necha daqiqada yonib ketdi.'],
       uranus: ['Bu yerdagi havo Quyosh tizimidagi eng sovuqlardan biri, taxminan −220 °C. Metan uni havorang qiladi.', 'Uran yonidan faqat «Voyager-2» 1986-yilda uchib oʻtgan. 2 bardan chuqurrogʻi hisoblangan.'],
       neptune: ['Bu yerda Quyosh tizimidagi eng tez shamollar esadi. Zondni yoʻlovchi samolyotidan ham tez yon tomonga surdi.', 'Neptun yonidan faqat «Voyager-2» 1989-yilda uchib oʻtgan. Bir necha bardan chuqurrogʻi hisoblangan.'],
+      pluto: ['Bu yerdagi havo Yernikidan deyarli 90 ming marta siyrak, parashyut yordam bermaydi. Lekin ulkan yengil shar 14 km/s tezlikni deyarli 80 m/s gacha soʻndiradi, dvigatellar faqat oxirida kerak boʻladi. Pastda −236 °C dagi azot muzi tekisligi bor.', 'Plutonga hali hech kim qoʻnmagan. New Horizons 2015-yilda yonidan uchib oʻtib, havosini oʻlchagan. Shar 2018-yilda NASA uchun oʻrganilgan qoʻnish loyihasidan olingan: u yerda 30 g chiqqan.'],
     },
   },
   en: {
     ui: {
-      title: 'Probe: {n}', alt: 'Altitude', alt1: 'Altitude above 1 bar', spd: 'Speed', tmp: 'Outside temperature', prs: 'Pressure', wnd: 'Wind', load: 'G-force', shd: 'Heat shield',
+      title: 'Probe: {n}', alt: 'Altitude', alt1: 'Altitude above 1 bar', spd: 'Speed', tmp: 'Outside temperature', prs: 'Pressure', wnd: 'Wind', load: 'G-force', shd: 'Heat shield', shdB: 'Balloon skin',
       kms: '{n} km/s', ms: '{n} m/s', m: '{n} m', km: '{n} km', bar: '{n} bar', vacuum: 'vacuum', none: 'none', min: '{n} min',
       air: 'What the air is made of', traces: 'Traces of gas, no air', pace: 'time sped up {n} times', live: 'real time', fast: 'Faster ×3', skip: 'To the result', out: 'Back to the ship', again: 'Again',
-      entry: 'Entering the atmosphere at {v}', peak: 'Shield heated to {t}, load {g} g', chute: 'Parachute open at {z}', drogue: 'Small parachute steadies the capsule at {z}', brake: 'Parachute released: the thick air slows us by itself', drop: 'Parachute dropped to fall faster', engine: 'Engines slow us for landing',
+      entry: 'Entering the atmosphere at {v}', peak: 'Shield heated to {t}, load {g} g', chute: 'Parachute open at {z}', peakB: 'Balloon heated to {t}, load {g} g', float: 'The 70-metre balloon has taken off almost all the speed, now a long way down', free: 'The probe left the balloon and fired its engines at {z}', drogue: 'Small parachute steadies the capsule at {z}', brake: 'Parachute released: the thick air slows us by itself', drop: 'Parachute dropped to fall faster', engine: 'Engines slow us for landing',
       cloud: 'Clouds: {n}', bar1: 'Pressure as on Earth, but it is {t}', land: 'Touchdown at {v}', lost: 'Signal lost: {p}, {t}', orbit: 'No air, so engines brake from {v}', down: 'Going straight down',
       'H₂SO₄': 'droplets of sulfuric acid', 'H₂O': 'water', 'NH₃': 'ammonia crystals', 'NH₄SH': 'ammonium hydrosulfide', 'CH₄': 'methane ice', 'H₂S': 'hydrogen sulfide ice',
-      entryM: 'Entry', peakM: 'Peak heat', chuteM: 'Parachute', drogueM: 'Small parachute', brakeM: 'No parachute', dropM: 'No parachute', engineM: 'Engines', bar1M: '1 bar', landM: 'Landing', lostM: 'Signal lost', orbitM: 'Orbit', downM: 'Descent',
-      endLand: 'The probe has landed', endLost: 'Contact with the probe is lost', rTime: 'Real descent time', rLoad: 'Highest load', rHeat: 'Hottest shield', rWind: 'Strongest wind', rDrift: 'Carried by wind',
+      floatM: 'Gentle descent', freeM: 'No balloon', entryM: 'Entry', peakM: 'Peak heat', chuteM: 'Parachute', drogueM: 'Small parachute', brakeM: 'No parachute', dropM: 'No parachute', engineM: 'Engines', bar1M: '1 bar', landM: 'Landing', lostM: 'Signal lost', orbitM: 'Orbit', downM: 'Descent',
+      endLand: 'The probe has landed', endLost: 'Contact with the probe is lost', rTime: 'Real descent time', rLoad: 'Highest load', rHeat: 'Hottest shield', rHeatB: 'Hottest balloon skin', rWind: 'Strongest wind', rDrift: 'Carried by wind',
       known2: 'Temperature, pressure, wind and composition were measured on site by probes. The load is calculated and matches known flights to about 10%.', known1: 'Nobody has measured this on site: the data come from flybys and telescopes, the rest is calculated.', drawn: 'The scenery is drawn by the program, it is not footage.', count: 'Probes sent: {a} of {b}.',
     },
     planets: {
@@ -67,6 +69,7 @@ export const TXT = {
       saturn: ['The probe fell past ammonia clouds beneath the rings. There is no surface, only ever denser gas.', 'No descent probe has been sent here. Cassini entered the top layers in 2017 and burned up within minutes.'],
       uranus: ['Some of the coldest air in the Solar System, about −220 °C. Methane makes it blue.', 'Only Voyager 2 has flown past Uranus, in 1986. Everything deeper than 2 bar is calculated.'],
       neptune: ['The fastest winds in the Solar System blow here. They carried the probe sideways faster than an airliner flies.', 'Only Voyager 2 has flown past Neptune, in 1989. Everything deeper than a few bar is calculated.'],
+      pluto: ['The air is almost 90 thousand times thinner than on Earth, so a parachute is no help. A huge light balloon cuts 14 km/s to about 80 m/s, and engines are needed only at the end. Below is a plain of nitrogen ice at −236 °C.', 'Nobody has landed on Pluto yet. New Horizons flew past in 2015 and measured the air. The balloon comes from a landing concept studied for NASA in 2018, which got 30 g.'],
     },
   },
 };

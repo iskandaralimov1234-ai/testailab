@@ -48,7 +48,7 @@ export function noiseMap(kind) {
 
 const SKY = /* glsl */`
 precision highp float;
-uniform sampler2D tNoise; uniform mat3 uCam; uniform vec2 uTan, uDrift; uniform float uZ, uR, uH, uFog, uFlash, uSunR, uTime, uRing, uLight, uFloor, uBand;
+uniform sampler2D tNoise; uniform mat3 uCam; uniform vec2 uTan, uDrift; uniform float uZ, uR, uH, uFog, uFlash, uSunR, uTime, uRing, uLayers, uLight, uFloor, uBand;
 uniform vec3 uTau, uZen, uHor, uDeep, uFogCol, uSun, uSunCol, uTop[3], uLow[3]; uniform vec4 uS[${OCT * 4}]; uniform int uN;
 varying vec2 vP;
 float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -94,6 +94,7 @@ vec3 behind(vec3 d){
   if (mu >= 0.) m = 1. / (mu + 1. / cap);
   else if (!hit) m = min(2. * cap * exp(min((uZ - ht) / uH, 30.)) - 1. / (-mu + 1. / cap), 1e6);
   else m = 1e6;
+  if (uLayers > 0. && mu < 0. && !hit) m *= 1. + (.15 * sin(ht * .47) + .1 * sin(ht * 1.03 + 2.)) * smoothstep(1., 6., ht) * smoothstep(190., 60., ht); // тонкие слои дымки
   vec3 air = 1. - exp(-uTau * m);
   float sun = dot(d, uSun), ang = acos(clamp(sun, -1., 1.));
   vec3 sky = mix(uHor, uZen, smoothstep(.0, .62, mu));
@@ -131,8 +132,9 @@ varying vec3 vW; varying float vD;
 void main(){
   float r = length(position.xz); vec2 p = position.xz + uShift; float h = 0.;
   for (int i = 0; i < 5; i++) h += (textureLod(tNoise, (i == 1 || i == 3 ? vec2(.8 * p.x - .6 * p.y, .6 * p.x + .8 * p.y) : p) / uO[i].x, 0.).r - .5) * uO[i].y * (1. - smoothstep(.03, .12, r * .05 / uO[i].x));
-  h = (h - uH0) * smoothstep(2.5, 34., r) - r * r / (2. * uR);
-  vec3 w = vec3(position.x, h - uAlt, position.z); vW = w; vD = r;
+  float bend = sin(r / (2. * uR)), flat1 = r > 1. ? uR * sin(r / uR) / r : 1.; // планета круглая: дальние точки уходят вниз и к центру
+  h = (h - uH0) * smoothstep(2.5, 34., r) - 2. * uR * bend * bend;
+  vec3 w = vec3(position.x * flat1, h - uAlt, position.z * flat1); vW = w; vD = r;
   gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.);
 }`;
 const GROUND_F = /* glsl */`
@@ -146,10 +148,16 @@ void main(){
   vec4 a = texture2D(tNoise, p / uO[0].x), b = texture2D(tNoise, q / uO[1].x), c = texture2D(tNoise, p / uO[2].x), d = texture2D(tNoise, q / uO[3].x), e = texture2D(tNoise, p / uO[4].x), f = texture2D(tNoise, q / .9);
   vec2 g = a.gb * uO[0].y / uO[0].x + back(b.gb) * uO[1].y / uO[1].x + c.gb * uO[2].y / uO[2].x + back(d.gb) * uO[3].y / uO[3].x + e.gb * uO[4].y / uO[4].x + back(f.gb) * .012;
   float crack = 0.;
-  if (uSlab > .5) { float k = abs(texture2D(tNoise, q / 26.).a - .5), k2 = abs(texture2D(tNoise, p / 9.).r - .5); crack = (1. - smoothstep(.0, .022, k)) * .8 + (1. - smoothstep(0., .014, k2)) * .5; }
+  float ice = 0.;
+  if (uSlab > 1.5) { // азотный лёд: ячейки по 20–30 км с канавками между ними
+    ice = 1.; if (vD > 300.) { vec2 s = p / 26e3 + (b.gb * .012), cell = floor(s), fr = fract(s); float m1 = 9., m2 = 9.;
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 o = vec2(x, y), k = fract(sin(vec2(dot(cell + o, vec2(127.1, 311.7)), dot(cell + o, vec2(269.5, 183.3)))) * 43758.5453); float l = length(o + k - fr); if (l < m1) { m2 = m1; m1 = l; } else m2 = min(m2, l); }
+    crack = (1. - smoothstep(.0, .07, m2 - m1)) * .8 * smoothstep(300., 9000., vD); }
+  } else if (uSlab > .5) { float k = abs(texture2D(tNoise, q / 26.).a - .5), k2 = abs(texture2D(tNoise, p / 9.).r - .5); crack = (1. - smoothstep(.0, .022, k)) * .8 + (1. - smoothstep(0., .014, k2)) * .5; }
   vec3 n = normalize(vec3(-g.x, 1., -g.y));
   float tone = a.a * .34 + b.a * .26 + c.a * .2 + d.r * .1 + f.a * .1;
   vec3 col = mix(uA, uB, smoothstep(.3, .7, tone)) * (.72 + e.a * .5) * (1. - crack * .55);
+  col = mix(col, vec3(.2, .075, .04) * (.7 + e.a * .5), ice * smoothstep(.5, .64, texture2D(tNoise, q / 34e4).a * .72 + a.a * .28) * smoothstep(2e4, 7e4, length(p)) * .85); // бурые пятна толинов
   float far = smoothstep(1500., 40., vD), sh = 1. - .75 * far * smoothstep(1.7, .5, length((vW.xz + uSun.xz / uSun.y * uAlt) * vec2(1., 1.)) / (1. + uAlt * .02)) * exp(-uAlt * .012);
   vec3 light = uAmb + uSunCol * max(0., dot(n, uSun)) * sh;
   col *= light; col += vec3(1., .5, .2) * uGlow * exp(-dot(vW.xz, vW.xz) * .05);
@@ -177,7 +185,7 @@ export class Sky {
     this.sunCol = col('#fff4e2').multiplyScalar(L.sun[2]);
     const V = () => new THREE.Vector3(), u = (this.u = {
       tNoise: { value: this.tex }, uCam: { value: new THREE.Matrix3() }, uTan: { value: new THREE.Vector2() }, uDrift: { value: new THREE.Vector2() },
-      uZ: { value: 0 }, uR: { value: d.R }, uH: { value: L.H }, uFog: { value: 0 }, uFlash: { value: 0 }, uSunR: { value: L.sun[1] }, uTime: { value: 0 }, uRing: { value: L.ring || 0 }, uLight: { value: 1 }, uBand: { value: d.p ? 1 : 0 },
+      uZ: { value: 0 }, uR: { value: d.R }, uH: { value: L.H }, uFog: { value: 0 }, uFlash: { value: 0 }, uSunR: { value: L.sun[1] }, uTime: { value: 0 }, uRing: { value: L.ring || 0 }, uLayers: { value: L.layers || 0 }, uLight: { value: 1 }, uBand: { value: d.p ? 1 : 0 },
       uFloor: { value: d.p ? Math.min(0, d.clouds.at(-1)[0]) : 0 }, uTau: { value: V() }, uZen: { value: col('#000') }, uHor: { value: col('#000') }, uDeep: { value: col(L.sky[0][1]) }, uFogCol: { value: col('#000') },
       uSun: { value: this.sun }, uSunCol: { value: this.sunCol }, uTop: { value: [0, 1, 2].map((i) => col(L.deck?.[i]?.[0] ?? '#fff')) }, uLow: { value: [0, 1, 2].map((i) => col(L.deck?.[i]?.[1] ?? '#888')) },
       uS: { value: Array.from({ length: OCT * 4 }, () => new THREE.Vector4()) }, uN: { value: 0 },
@@ -199,14 +207,14 @@ export class Sky {
 
   land(add, [a, b, kind, rocks], touch) {
     const rings = touch ? 190 : 250, seg = touch ? 160 : 224, pos = [0, 0, 0], idx = [];
-    for (let i = 0; i < rings; i++) { const r = 0.7 * (this.d.R * 380 / 0.7) ** (i / (rings - 1)); for (let j = 0; j < seg; j++) { const f = ((j + (i % 2) / 2) / seg) * Math.PI * 2; pos.push(Math.cos(f) * r, 0, Math.sin(f) * r); } }
+    for (let i = 0; i < rings; i++) { const r = 0.7 * (this.d.R * (this.L.wide ?? 380) / 0.7) ** (i / (rings - 1)); for (let j = 0; j < seg; j++) { const f = ((j + (i % 2) / 2) / seg) * Math.PI * 2; pos.push(Math.cos(f) * r, 0, Math.sin(f) * r); } }
     for (let j = 0; j < seg; j++) idx.push(0, 1 + ((j + 1) % seg), 1 + j);
     for (let i = 0; i < rings - 1; i++) for (let j = 0; j < seg; j++) { const p = 1 + i * seg + j, q = 1 + i * seg + ((j + 1) % seg), n = p + seg, m = q + seg; idx.push(p, q, n, q, m, n); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
-    const oct = { crater: [[74e3, 2600], [9300, 420], [900, 52], [96, 4.6], [13, 0.4]], slab: [[90e3, 1900], [11e3, 260], [900, 26], [80, 2.2], [9, 0.16]], sand: [[80e3, 2100], [12e3, 420], [1100, 44], [90, 3], [11, 0.24]] }[kind];
+    const oct = { crater: [[74e3, 2600], [9300, 420], [900, 52], [96, 4.6], [13, 0.4]], slab: [[90e3, 1900], [11e3, 260], [900, 26], [80, 2.2], [9, 0.16]], ice: [[64e3, 5200], [12e3, 700], [1200, 34], [95, 2.4], [10, 0.2]], sand: [[80e3, 2100], [12e3, 420], [1100, 44], [90, 3], [11, 0.24]] }[kind];
     this.gu = {
       tNoise: { value: this.tex }, uShift: { value: new THREE.Vector2() }, uR: { value: this.d.R * 1000 }, uAlt: { value: 0 }, uO: { value: oct.map((o) => new THREE.Vector2(...o)) },
-      uA: { value: col(a) }, uB: { value: col(b) }, uSun: { value: this.sun }, uSunCol: { value: col('#fff') }, uAmb: { value: col('#000') }, uHaze: { value: col('#000') }, uHazeK: { value: new THREE.Vector3() }, uH: { value: this.L.H }, uH0: { value: 0 }, uSlab: { value: +(kind === 'slab') }, uGlow: { value: 0 },
+      uA: { value: col(a) }, uB: { value: col(b) }, uSun: { value: this.sun }, uSunCol: { value: col('#fff') }, uAmb: { value: col('#000') }, uHaze: { value: col('#000') }, uHazeK: { value: new THREE.Vector3() }, uH: { value: this.L.H }, uH0: { value: 0 }, uSlab: { value: kind === 'ice' ? 2 : +(kind === 'slab') }, uGlow: { value: 0 },
     };
     this.ground = add(g, new THREE.ShaderMaterial({ uniforms: this.gu, vertexShader: GROUND_V, fragmentShader: GROUND_F, side: THREE.DoubleSide }), 0);
     this.gu.uH0.value = this.height(0, 0, true);
@@ -262,7 +270,7 @@ export class Sky {
       this.ground.visible = !(this.d.clouds[0]?.[2] === 'H₂SO₄' && z > 47);
       g.uAlt.value = z * 1000; g.uShift.value.set(-down * 1000, down * 260);
       g.uSunCol.value.copy(this.sunCol).multiplyScalar((L.deck?.[0][2] > 0.85 ? 0.12 : 0.55 + 0.45 * dark) * k.light);
-      g.uAmb.value.copy(k.hor).multiplyScalar(L.tau[0] || L.tau[1] ? 0.55 : 0).addScalar(0.035); if (L.deck?.[0][2] > 0.85) g.uAmb.value.multiplyScalar(1.7);
+      g.uAmb.value.copy(k.hor).multiplyScalar(L.amb ?? (L.tau[0] || L.tau[1] ? 0.55 : 0)).addScalar(0.035); if (L.deck?.[0][2] > 0.85) g.uAmb.value.multiplyScalar(1.7);
       g.uHaze.value.copy(k.hor); g.uHazeK.value.fromArray(L.tau).divideScalar(L.H).multiplyScalar(L.deck?.[0][2] > 0.85 ? 1.5 : 0.75);
       this.rocks.visible = z < 1.5; this.rocks.position.set(down * 1000, -z * 1000, -down * 260); if (down > 0.6) this.rocks.visible = false;
     }

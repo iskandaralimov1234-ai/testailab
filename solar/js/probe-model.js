@@ -18,7 +18,7 @@ export function createProbe(id, d) {
   const bar = (to, a, b, r, m) => { const p = new THREE.Vector3(...a), q = new THREE.Vector3(...b), o = put(to, cyl(r, r, p.distanceTo(q), 8), m); o.position.copy(p).lerp(q, 0.5); o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), q.sub(p).normalize()); return o; };
 
   // Капсула для входа: нос смотрит вниз
-  const kind = id === 'venus' ? 'ball' : id === 'mars' || id === 'earth' ? 'blunt' : 'cone', R = 0.95;
+  const kind = id === 'venus' || id === 'pluto' ? 'ball' : id === 'mars' || id === 'earth' ? 'blunt' : 'cone', R = 0.95;
   const shieldM = brown.clone(), prof = kind === 'ball' ? Array.from({ length: 20 }, (_, i) => V2(Math.sin((i / 19) * 1.75) * R, -Math.cos((i / 19) * 1.75) * R))
     : kind === 'blunt' ? [[0, -0.46], [0.12, -0.45], [0.26, -0.4], [0.9, -0.06], [0.95, 0], [0.92, 0.05]].map((p) => V2(...p)) : [[0, -0.82], [0.1, -0.8], [0.2, -0.73], [0.9, -0.04], [0.95, 0.02], [0.9, 0.08]].map((p) => V2(...p));
   const shield = put(pod, new THREE.LatheGeometry(prof, 48), shieldM); shieldM.side = THREE.DoubleSide;
@@ -33,7 +33,7 @@ export function createProbe(id, d) {
     put(lander, new THREE.SphereGeometry(0.47, 36, 24), white, 0, 0.88); put(lander, cyl(0.49, 0.49, 0.05, 40), gold, 0, 0.88);
     put(lander, cyl(0.98, 0.98, 0.05, 48), steel, 0, 1.42); put(lander, cyl(0.3, 0.36, 0.62, 28), white, 0, 1.74); put(lander, new THREE.TorusGeometry(0.34, 0.035, 8, 40), orange, 0, 2.05).rotation.x = Math.PI / 2;
     for (const a of [0.7, 3.8]) { const c = put(lander, cyl(0.09, 0.09, 0.2, 16), dark, Math.cos(a) * 0.46, 0.98, Math.sin(a) * 0.46); c.rotation.set(0, -a, Math.PI / 2); }
-  } else if (id === 'mars' || id === 'mercury') {
+  } else if (id === 'mars' || id === 'mercury' || id === 'pluto') {
     const body = id === 'mars' ? white : gold;
     put(lander, cyl(0.72, 0.72, 0.26, 6), body, 0, 0.72); put(lander, cyl(0.6, 0.5, 0.16, 6), dark, 0, 0.52); put(lander, cyl(0.66, 0.7, 0.03, 6), id === 'mars' ? blue : white, 0, 0.87);
     for (let i = 0; i < 3; i++) {
@@ -51,6 +51,24 @@ export function createProbe(id, d) {
     put(lander, cyl(0.24, 0.3, 0.1, 28), dark, 0, 1.02); put(lander, cyl(0.02, 0.02, 0.3, 8), steel, 0, 1.18);
     for (const a of [0.4, 2.5, 4.6]) { const c = put(lander, cyl(0.06, 0.06, 0.16, 14), dark, Math.cos(a) * 0.4, 0.42, Math.sin(a) * 0.4); c.rotation.set(0, -a, Math.PI / 2 + 0.4); }
   }
+  // Плутон: вместо щита надутый шар шириной 70 м в настоящем масштабе, зонд висит внутри у нижнего края
+  if (d.balloon) {
+    const B = d.balloon, up = B - 1.6; shield.visible = cap.visible = false; pod.position.y = 0;
+    const film = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.BackSide, uniforms: { hot: { value: 0 }, light: { value: 1 }, sun: { value: new THREE.Vector3(0, 1, 0) } },
+      vertexShader: 'varying vec3 n, v, p; varying vec2 u; void main(){ u = uv; p = position; n = mat3(modelMatrix) * normal; vec4 w = modelMatrix * vec4(position, 1.); v = cameraPosition - w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+      fragmentShader: `uniform float hot, light; uniform vec3 sun; varying vec3 n, v, p; varying vec2 u;
+        void main(){ vec3 N = normalize(n), V = normalize(v); if (dot(N, V) < 0.) N = -N; float e = 1. - dot(N, V), s = abs(fract(u.x * 24.) - .5) * 2.;
+          float seam = smoothstep(.94, .99, s) * smoothstep(.0, .1, sin(u.y * 3.14159)), wrap = max(0., dot(N, sun)), spec = pow(max(0., dot(reflect(-V, N), sun)), 60.);
+          vec3 c = vec3(.86, .74, .52) * (.12 + wrap * .95) * light + vec3(1., .95, .85) * spec * 1.6 * light; c *= 1. - seam * .45;
+          float nose = smoothstep(-.1, -1., normalize(p).y); c += vec3(1., .2, .05) * hot * nose * (.55 + e * .8);
+          gl_FragColor = vec4(c, clamp(.16 + .6 * pow(e, 2.2) + seam * .3 + spec + hot * nose * .25, 0., .95)); }` });
+    const front = film.clone(); front.uniforms = film.uniforms; front.side = THREE.FrontSide; // сначала дальняя стенка, потом ближняя
+    const ball = put(pod, new THREE.SphereGeometry(B, 72, 48), film, 0, up), rope = [];
+    for (let i = 0; i < 24; i++) { const a = (i / 24) * 6.283; rope.push(0, 0.9, 0, Math.cos(a) * B * 0.995, up, Math.sin(a) * B * 0.995); }
+    const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(rope, 3)); pod.add(new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: '#cdbf9f', transparent: true, opacity: 0.4 })));
+    put(pod, ball.geometry, front, 0, up); root.userData.balloon = { film: film.uniforms, up, ball };
+  }
+
   // У Земли капсула садится целиком, у Меркурия щита нет
   if (id === 'mercury') pod.visible = false;
 
@@ -76,8 +94,9 @@ export function createProbe(id, d) {
         vec3 q = mix(c, vec3(1., .96, .9), head * .75) * (head * (.35 + (1. - e) * 1.1) * 1.25 + tail);
         gl_FragColor = vec4(q * k, 1.); }`,
   }));
+  if (d.balloon) { plasma.scale.setScalar(d.balloon / 0.95); plasma.position.y = d.balloon - 1.6; }
   plasma.visible = false; pod.add(plasma);
-  return { root, pod, lander, shield, cap, shieldM, chute, plasma, pu, engine, hasPod: id !== 'mercury', keep: id === 'earth' };
+  return { root, pod, lander, shield, cap, shieldM, chute, plasma, pu, engine, hasPod: id !== 'mercury', keep: id === 'earth', balloon: root.userData.balloon };
 }
 
 // Частицы, которые проносятся мимо: штрихи (искры, капли, пыль) или клубы облаков

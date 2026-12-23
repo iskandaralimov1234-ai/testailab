@@ -21,7 +21,7 @@ import { voice } from './voice.js';
 import { moonName } from './lang/moons.js';
 import { MISSIONS, RANKS, Missions } from './missions.js';
 
-const PROBE_IDS = new Set(['mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune']);
+const PROBE_IDS = new Set(['mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto']);
 const sent = () => { try { return new Set(JSON.parse(localStorage.getItem('solar.probes') || '[]')); } catch { return new Set(); } };
 
 const $ = (id) => document.getElementById(id);
@@ -181,7 +181,7 @@ function retext() {
   for (const b of document.querySelectorAll('#langs button')) b.setAttribute('aria-pressed', b.dataset.lang === lang);
   $('langSel').value = lang;
   $('events').replaceChildren(new Option(t('jump'), ''), ...L.events.map(([name], i) => new Option(name, i)));
-  $('keys').innerHTML = L.keys.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+  $('keys').innerHTML = (touch ? L.fingers : L.keys).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
   $('pImg').alt = t('posterAlt'); $('loadText').textContent = t('loading');
   $('mode').textContent = t(S.mode === 'fly' ? 'map' : 'fly');
   showSound(); setRate(S.rate); refreshList(); refreshMissions(); coach.show(); school.show(); showShared();
@@ -207,9 +207,9 @@ function refreshMissions() {
   ship.paint(RANKS[r].trim); ship.equip(quiz.parts);
   $('rank').textContent = L.ranks[r];
   $('mName').textContent = n ? n[0] : t('allDone');
-  $('mText').textContent = n ? n[1] : '';
+  $('mText').textContent = n ? (touch && n[2]) || n[1] : '';
   $('mRank').textContent = `${t('rankNow', { r: L.ranks[r] })} ${up ? t('rankLeft', { u: L.ranks[r + 1], n: up.need - missions.done.size }) : t('rankTop')}`;
-  $('mList').innerHTML = MISSIONS.map((m) => `<li class="${missions.done.has(m.id) ? 'done' : ''}"><i aria-hidden="true">${missions.done.has(m.id) ? '✓' : ''}</i><div><b>${L.missions[m.id][0]}</b><p>${L.missions[m.id][1]}</p></div></li>`).join('');
+  $('mList').innerHTML = MISSIONS.map((m) => `<li class="${missions.done.has(m.id) ? 'done' : ''}"><i aria-hidden="true">${missions.done.has(m.id) ? '✓' : ''}</i><div><b>${L.missions[m.id][0]}</b><p>${(touch && L.missions[m.id][2]) || L.missions[m.id][1]}</p></div></li>`).join('');
 }
 
 function distText(au) {
@@ -223,6 +223,8 @@ function lightText(au) {
 
 function showCard(id) {
   const b = world.byId[id];
+  if ($('card').dataset.id !== id) document.body.classList.remove('card-open'); // на телефоне карточка нового тела свёрнута в кнопку
+  $('card').dataset.id = id; $('cShort').textContent = b.name;
   $('card').style.setProperty('--c', b.color);
   $('cType').textContent = b.type; $('cName').textContent = b.name; $('cText').textContent = b.text;
   $('cFacts').innerHTML = (b.craft ? L.craft[id][3] : b.facts.map((f) => [factLabel(f), factValue(f)])).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
@@ -341,7 +343,6 @@ function showFamily(id) {
   const f = moons.fams.find((x) => x.id === id), m = S.map;
   S.focus = moons.whole = id; world.want(id); lookAt(id); showCard(id); refreshList();
   m.tDist = f.reach * 2.5 * Math.max(1, 0.85 / camera.aspect); m.tPitch = 0.5;
-  if (innerWidth < 760) $('card').hidden = true;
 }
 function toggleMode() {
   stopRace();
@@ -408,7 +409,7 @@ let pinch = 0, moved = 0;
 canvas.addEventListener('pointerdown', (e) => {
   canvas.setPointerCapture(e.pointerId);
   document.activeElement?.blur?.();
-  drag.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); moved = 0; pinch = 0;
+  drag.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); moved = drag.size > 1 ? 99 : 0; pinch = 0; stick.x = stick.y = 0; hold.go = hold.boost = hold.back = false;
 });
 canvas.addEventListener('pointermove', (e) => {
   if (e.pointerType === 'mouse') { pointer.x = e.clientX; pointer.y = e.clientY; pointer.active = true; }
@@ -417,6 +418,7 @@ canvas.addEventListener('pointermove', (e) => {
   const dx = e.clientX - p.x, dy = e.clientY - p.y;
   p.x = e.clientX; p.y = e.clientY; moved += Math.abs(dx) + Math.abs(dy);
   if (S.mode === 'fly') {
+    if (drag.size === 2) return glide();
     if (e.pointerType !== 'mouse') { stick.x = clamp((p.x - p.x0) / 90, -1, 1); stick.y = clamp((p.y - p.y0) / 90, -1, 1); }
     return;
   }
@@ -427,9 +429,19 @@ canvas.addEventListener('pointermove', (e) => {
     pinch = d;
   } else { S.map.tYaw -= dx * 0.005; S.map.tPitch = clamp(S.map.tPitch + dy * 0.005, -1.5, 1.5); }
 });
+// Полёт на телефоне: раздвинуть два пальца — вперёд, ещё шире — форсаж, свести — назад. Сдвиг обоих пальцев поворачивает
+function glide() {
+  const [a, b] = [...drag.values()], gap = Math.hypot(a.x - b.x, a.y - b.y), x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
+  if (!pinch) { pinch = gap; drag.mid = [x, y]; }
+  const d = gap - pinch, wide = Math.min(W, H); moved = 99;
+  hold.go = d > wide * 0.07; hold.boost = d > wide * 0.42; hold.back = d < -wide * 0.07;
+  const turn = (u) => Math.sign(u) * clamp((Math.abs(u) - 14) / 110, 0, 1);
+  stick.x = turn(x - drag.mid[0]); stick.y = turn(y - drag.mid[1]);
+}
 const release = (e) => {
   if (!drag.delete(e.pointerId)) return;
-  stick.x = stick.y = 0; pinch = 0;
+  stick.x = stick.y = 0; pinch = 0; hold.go = hold.boost = hold.back = false;
+  for (const p of drag.values()) { p.x0 = p.x; p.y0 = p.y; }
   if (e.type === 'pointerup' && moved < 6 && S.mode !== 'intro' && S.mode !== 'probe') pick(e.clientX, e.clientY);
 };
 canvas.addEventListener('pointerup', release);
@@ -449,12 +461,6 @@ function pick(x, y) {
   if (best) choose(best.id);
 }
 
-for (const [id, k] of [['bGo', 'go'], ['bBoost', 'boost'], ['bBack', 'back']]) {
-  const el = $(id), set = (v) => (e) => { e.preventDefault(); hold[k] = v; el.classList.toggle('on', v); };
-  el.addEventListener('pointerdown', set(true));
-  for (const t of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(t, set(false));
-  el.addEventListener('contextmenu', (e) => e.preventDefault());
-}
 $('mode').onclick = toggleMode;
 $('all').onclick = () => { if (S.mode === 'fly') toggleMode(); else overview(); };
 const showSound = () => { $('sound').setAttribute('aria-pressed', sound.on); $('sound').textContent = t(sound.on ? 'soundOn' : 'soundOff'); };
@@ -462,7 +468,11 @@ $('sound').onclick = () => { if (!sound.toggle()) voice.stop(); showSound(); };
 $('helpBtn').onclick = () => openDialog('help');
 $('coachAgain').onclick = () => { $('help').close(); if (S.mode !== 'fly') toggleMode(); found.delete('moon'); saveFound(); refreshList(); coach.start(); };
 $('cMoons').onclick = () => { const b = world.byId[S.focus]; catalog.open(b.small ? b.parent : b.id); };
-$('cClose').onclick = () => { voice.stop(); $('card').hidden = true; };
+$('cClose').onclick = () => {
+  voice.stop();
+  if (getComputedStyle($('cClose')).getPropertyValue('--fold')) document.body.classList.remove('card-open'); else $('card').hidden = true;
+};
+$('cOpen').onclick = () => { document.body.classList.add('card-open'); $('card').scrollTop = 0; };
 $('listBtn').onclick = () => document.body.classList.toggle('list-open');
 $('reset').onclick = () => { found.clear(); saveFound(); missions.reset(); quiz.reset(); refreshList(); refreshMissions(); $('help').close(); toast(t('resetT'), t('resetP')); };
 

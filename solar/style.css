@@ -66,6 +66,7 @@ body:not(.ready) #intro{background-color:var(--night)}
 
 #card{right:var(--pad);top:74px;width:306px;max-height:calc(100vh - 200px);overflow:auto;background:var(--panel);border-radius:6px;padding:20px;-webkit-user-select:text;user-select:text;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 #cClose{position:absolute;right:8px;top:8px;width:36px;height:36px;font-size:22px;line-height:1;color:var(--dim)}#cClose:hover{color:var(--ink)}
+#cOpen{display:none}
 #cType{color:var(--c);font-weight:500}
 #card h2{font-size:25px;margin:2px 24px 12px 0;overflow-wrap:anywhere}
 #card dl{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
@@ -94,7 +95,6 @@ dt{color:var(--dim)}dd{text-align:right;font-variant-numeric:tabular-nums}
 #events{background:transparent;border:1px solid var(--line);border-radius:4px;padding:6px 8px;max-width:100%;cursor:pointer}#events:hover{border-color:var(--ink)}
 #events option{background:#12131b;color:var(--ink)}
 
-#pads{display:none}
 
 dialog{scrollbar-width:thin;scrollbar-color:var(--dim) transparent;margin:auto;width:min(520px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;background:#10111a;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:28px}
 dialog::backdrop{background:rgba(4,5,8,.72)}
@@ -161,7 +161,7 @@ body:has(#coach:not([hidden])) #toast{top:206px}
 #race strong{font:500 22px/1.2 Unbounded,sans-serif;font-variant-numeric:tabular-nums;color:var(--sun);min-width:4.6em}
 #raceQuit{color:var(--dim);text-decoration:underline;text-underline-offset:4px}#raceQuit:hover{color:var(--ink)}
 #countdown{left:50%;top:32%;transform:translate(-50%,-50%);font:500 clamp(80px,16vw,170px)/1 Unbounded,sans-serif;color:var(--sun);text-shadow:0 4px 40px #000;pointer-events:none}
-.racing #side,.racing #card,.racing #top,.racing #clockbar,.lesson #side,.lesson #card,.lesson #top{opacity:0;visibility:hidden;pointer-events:none}
+.racing #side,.racing #card,.racing #cOpen,.racing #top,.racing #clockbar,.lesson #side,.lesson #card,.lesson #cOpen,.lesson #top{opacity:0;visibility:hidden;pointer-events:none}
 
 #lesson{left:var(--pad);top:18px;width:min(400px,calc(100vw - 36px));max-height:calc(100dvh - 150px);overflow:auto;background:var(--panel);border-radius:6px;padding:18px 22px 22px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 #lesson .head{display:flex;align-items:center;gap:12px;color:var(--dim)}#lClose{margin-left:auto;font-size:24px;width:40px;height:40px}
@@ -216,12 +216,6 @@ body:has(#coach:not([hidden])) #toast{top:206px}
 #probe.over .gauges,#probe.over aside,#probe.over nav,#probe.over .talk,#probe.over .pace{display:none}
 .big-text #probe .talk{font-size:27px}.big-text .gauges dd{font-size:24px}.big-text #probe article{font-size:18px}
 
-@media (pointer:coarse){
-  [data-mode=fly] #pads{display:flex;gap:10px;right:16px;bottom:calc(168px + env(safe-area-inset-bottom));align-items:flex-end}
-  #pads button{width:70px;height:70px;border-radius:50%;background:var(--panel);border:1px solid var(--line);font-size:13px;font-weight:600;touch-action:none}
-  #bGo{width:88px!important;height:88px!important;background:var(--sun)!important;color:#1c1206;font-size:16px!important}
-  #pads .on{outline:3px solid var(--ink)}
-}
 @media (min-width:1340px){#side{max-height:calc(100dvh - 36px)}}
 @media (max-width:1080px){#clockbar{gap:12px}#card{width:280px}}
 @media (max-width:759px){
@@ -237,15 +231,17 @@ body:has(#coach:not([hidden])) #toast{top:206px}
   #sound[aria-pressed=false]{color:var(--dim);--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath fill='%23000' d='M4 9v6h4l5 4V5L8 9z'/%3E%3Cpath d='M17 9.500l5 5M22 9.500l-5 5'/%3E%3C/svg%3E")}
   #langs{right:12px;top:12px}.big-text #card{width:auto}
   #coach{top:66px}#coach b{font-size:16px}body:has(#coach:not([hidden])) #toast{top:200px}
+  body:has(#coach:not([hidden])) :is(#card,#cOpen,#probeBtn){display:none!important}
   #race{top:12px;gap:12px;padding:9px 14px;font-size:14px}#race strong{font-size:17px}
   #lesson{left:12px;right:12px;top:12px;width:auto!important;max-height:46dvh;padding:10px 16px 0}#lesson .foot{position:sticky;bottom:0;margin-top:10px;padding:8px 0 12px;background:#0b0c12}#lesson h2{font-size:21px;margin:0 0 6px}#lText,#lAsk,#lAnswer{font-size:16px}
   .pair{gap:12px 16px}#cmpFacts dl div{display:block}#cmpFacts dd{text-align:left}
   #card{left:12px;right:12px;top:66px;width:auto;max-height:36dvh;padding:14px 16px}#card h2{font-size:20px;margin-bottom:6px}
-  #toast{top:66px;width:calc(100vw - 24px)}
+  #cOpen{left:12px;top:66px}#toast{top:118px;width:calc(100vw - 24px)}
   #clockbar{width:calc(100vw - 24px);bottom:max(12px,env(safe-area-inset-bottom));grid-template-columns:1fr auto;gap:8px 12px;padding:10px 14px}
   .when strong{font-size:14px}.dial{grid-column:1/-1;grid-row:2;flex-wrap:nowrap;width:100%}
   #time{flex:1 1 0}.what{gap:2px;font-size:13px}#events{padding:4px 6px;width:138px}
-  #mid{bottom:calc(274px + env(safe-area-inset-bottom));width:90vw}
+  #mid{bottom:calc(172px + env(safe-area-inset-bottom));width:90vw}
+  [data-mode=fly] #cProbe{display:none}
   [data-mode=map] #mid{bottom:150px}
   #probe header{left:12px;top:12px}#probe header b{font-size:17px}.pace{font-size:13px}
   .gauges{left:12px;right:12px;top:58px;width:auto;display:grid;grid-template-columns:1fr 1fr 1fr;gap:0 10px;padding:6px 12px}.gauges div{padding:3px 0}.gauges dt{font-size:11.5px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.gauges dd{font-size:15px}
@@ -254,6 +250,15 @@ body:has(#coach:not([hidden])) #toast{top:206px}
   #probe nav{bottom:max(12px,env(safe-area-inset-bottom))}#probe nav button{padding:11px 13px}
   #probe article{left:12px;right:12px;width:auto;top:auto;bottom:12px;transform:none;max-height:66dvh;padding:18px 18px 0;background:#0b0c12}#probe article h2{font-size:20px}#probe .acts{position:sticky;bottom:0;margin-top:12px;padding:10px 0 14px;background:#0b0c12;flex-wrap:nowrap}#probe .acts button{flex:1 1 0;padding-inline:8px}
 }
+/* На телефоне карточка свёрнута в маленькую кнопку с названием */
+@media (max-width:759px),(max-height:560px) and (pointer:coarse){
+  #cClose{--fold:1;width:44px;height:44px;right:2px;top:2px}
+  body:not(.card-open) #card{display:none}
+  body:not(.card-open) #card:not([hidden])+#cOpen{display:flex;align-items:center;gap:8px;min-height:44px;max-width:220px;padding:6px 14px 6px 10px;background:var(--panel);border-radius:6px;font-size:14px;font-weight:600}
+  #cOpen i{flex:none;width:20px;height:20px;border:1.5px solid var(--sun);border-radius:50%;color:var(--sun);font:700 13px/17px Georgia,serif;text-align:center}
+  #cShort{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
+@media (max-height:560px) and (min-width:760px) and (pointer:coarse){#cOpen{right:var(--pad);top:74px}}
 @media (max-width:430px){#count{display:none}}
 @media (max-height:560px) and (min-width:760px){#card{max-height:calc(100vh - 170px)}}
 @media (prefers-reduced-motion:reduce){*{transition-duration:.01s!important}}

@@ -4,7 +4,7 @@ import { L, t } from './i18n.js';
 const $ = (id) => document.getElementById(id);
 const STEPS = [
   { id: 'turn', done: ({ S }, m, dt) => (m.v = (m.v || 0) + (S.auto ? 0 : (Math.abs(S.yaw) + Math.abs(S.pitch)) * dt)) > 0.7 },
-  { id: 'gas', mark: 'bGo', done: ({ gas }, m, dt) => (m.v = (m.v || 0) + (gas ? dt : 0)) > 1 },
+  { id: 'gas', done: ({ gas }, m, dt) => (m.v = (m.v || 0) + (gas ? dt : 0)) > 1 },
   { id: 'moon', mark: 'moon', done: ({ S, found }) => S.focus === 'moon' || found.has('moon') },
   { id: 'scan', done: ({ found }) => found.has('moon') },
   { id: 'time', mark: 'faster', done: ({ S }) => Math.abs(S.rate) >= 3 },
