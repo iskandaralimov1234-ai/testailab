@@ -23,7 +23,7 @@ export class School {
     $('lClose').onclick = () => this.stop();
     $('lAnswerBtn').onclick = () => { $('lAnswer').hidden = false; $('lAnswerBtn').hidden = true; };
     $('lPair').onclick = () => this.compare(...STOPS[this.i].pair);
-    $('lSay').onclick = () => { if (voice.talking) voice.stop(); else this.game.say(L.lesson[this.i].slice(0, 2).join('. '), $('lSay')); };
+    $('lSay').onclick = () => { if (voice.talking) voice.stop(); else this.game.say(L.lesson[this.i].slice(0, 2).join('. '), $('lSay'), false, `lesson-${this.i + 1}`); };
     $('cmpA').onchange = $('cmpB').onchange = () => this.draw();
   }
   get on() { return this.i >= 0; }

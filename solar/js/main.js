@@ -535,11 +535,11 @@ function saveFound() { localStorage.setItem('solar.found', JSON.stringify([...fo
 // auto: рассказ после изучения; молчит, если звук выключен или голоса нет
 function tell(b, auto) {
   if (auto && !sound.on) return;
-  S.said = b.id; speak(`${b.name}. ${b.text}`, $('cSay'), auto);
+  S.said = b.id; speak(`${b.name}. ${b.text}`, $('cSay'), auto, b.id);
 }
-function speak(text, btn, auto) {
+function speak(text, btn, auto, id) {
   const label = (on) => { btn.textContent = t(on ? 'stop' : 'listen'); btn.classList.toggle('talking', on); };
-  if (voice.say(text, () => label(false))) label(true);
+  if (voice.say(text, () => label(false), id)) label(true);
   else if (!auto) toast(t('noVoiceT'), t('noVoiceP'), 7000);
 }
 $('cSay').onclick = () => { if (voice.talking) voice.stop(); else tell(world.byId[S.focus]); };
