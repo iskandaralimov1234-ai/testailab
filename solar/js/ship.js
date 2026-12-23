@@ -51,7 +51,7 @@ export function createShip() {
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     uniforms: { power: { value: 0 }, time: { value: 0 } },
     vertexShader: 'varying float k; uniform float power; void main(){ k=position.z; vec3 p=position; p.z*=.25+power*1.5; gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.); }',
-    fragmentShader: 'varying float k; uniform float power,time; void main(){ float f=pow(1.-k,2.)*(.85+.15*sin(time*60.+k*30.)); gl_FragColor=vec4(mix(vec3(1.,.42,.12),vec3(.75,.88,1.3),pow(1.-k,3.))*f*(.35+power*1.5),1.); }',
+    fragmentShader: 'varying float k; uniform float power,time; void main(){ float q=clamp(1.-k,0.,1.), f=q*q*(.85+.15*sin(time*60.+k*30.)); gl_FragColor=vec4(mix(vec3(1.,.42,.12),vec3(.75,.88,1.3),q*q*q)*f*(.35+power*1.5),1.); }',
   });
   const cone = new THREE.ConeGeometry(0.088, 1, 20, 8, true);
   cone.translate(0, 0.5, 0); cone.rotateX(Math.PI / 2);
@@ -60,6 +60,22 @@ export function createShip() {
     f.position.set(s * 0.3, -0.04, 0.89);
     g.add(f);
   }
+
+  // Детали за викторины, по порядку: антенна, огни, концевые крылья, двигатели, золотая обшивка
+  const parts = [[], [], [], []];
+  const extra = (n, m) => { m.visible = false; parts[n].push(m); g.add(m); };
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.014, 0.34, 10), hull); mast.position.set(0, 0.3, 0.1);
+  const cup = new THREE.Mesh(new THREE.SphereGeometry(0.13, 24, 10, 0, Math.PI * 2, 0, 1), trimFlat); cup.rotation.x = Math.PI * 0.72; cup.position.set(0, 0.52, 0.08);
+  extra(0, mast); extra(0, cup);
+  for (const s of [1, -1]) {
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.03, 14, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(s > 0 ? '#38ff8a' : '#ff4a3d').multiplyScalar(1.2) }));
+    lamp.position.set(s * 1.0, 0.09, 0.5); extra(1, lamp);
+    const tip = slab([[0, 0], [0.36, 0], [0.46, 0.34], [0.26, 0.34]], 0.022, trimFlat);
+    tip.rotation.set(0, -Math.PI / 2, s * -0.18, 'ZYX'); tip.position.set(s * 0.96, 0.07, 0.38); extra(2, tip);
+    const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.56, 18), dark); pod.rotation.x = Math.PI / 2; pod.position.set(s * 0.56, -0.02, 0.5); extra(3, pod);
+    const f = new THREE.Mesh(cone, flameMat); f.scale.set(0.65, 0.65, 0.8); f.position.set(s * 0.56, -0.02, 0.78); extra(3, f);
+  }
+  const skins = []; g.traverse((o) => { if (o.material?.color?.getHexString() === 'd9d4ca') skins.push(o.material); });
   g.scale.setScalar(0.085);
 
   // Штрихи звёзд
@@ -76,6 +92,10 @@ export function createShip() {
   return {
     group: g, streaks,
     paint(c) { for (const m of [trim, trimFlat]) { m.color.set(c); m.emissive.set(c); } },
+    equip(n) {
+      parts.forEach((p, i) => p.forEach((m) => { m.visible = i < n; }));
+      for (const m of skins) { m.color.set(n > 4 ? '#e2ad4c' : '#d9d4ca'); m.metalness = n > 4 ? 0.6 : 0.25; }
+    },
     update(time, dt, power, warp) {
       const u = flameMat.uniforms;
       u.time.value = time; u.power.value += (power - u.power.value) * Math.min(1, dt * 6);

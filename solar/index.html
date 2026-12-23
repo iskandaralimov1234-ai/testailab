@@ -4,53 +4,66 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Солнечная система: полёт сквозь время</title>
-<meta name="description" content="3D-игра в браузере: летайте между планетами, крутите время и изучите все 17 тел Солнечной системы.">
+<meta name="description" content="Летайте между планетами, крутите время, соберите корабль и узнайте своё небо в день рождения. Прямо в браузере.">
+<link rel="canonical" href="https://iskandaralimov1234-ai.github.io/testailab/solar/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://iskandaralimov1234-ai.github.io/testailab/solar/">
+<meta property="og:locale" content="ru_RU">
 <meta property="og:title" content="Солнечная система: полёт сквозь время">
-<meta property="og:description" content="Летайте между планетами и крутите время. Прямо в браузере.">
-<meta property="og:image" content="img/preview.jpg">
+<meta property="og:description" content="Летайте между планетами, крутите время, соберите корабль и узнайте своё небо в день рождения. Прямо в браузере.">
+<meta property="og:image" content="https://iskandaralimov1234-ai.github.io/testailab/solar/img/card-ru.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#07080c">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='8' fill='%23ffb454'/%3E%3Cellipse cx='16' cy='16' rx='15' ry='5' fill='none' stroke='%23f2ead9' stroke-width='1.6' transform='rotate(-24 16 16)'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{"imports":{"three":"../assets/vendor/three/three.module.js","three/addons/":"../assets/vendor/three/"}}</script>
 </head>
 <body data-mode="intro">
-<canvas id="view" aria-label="Трёхмерная модель Солнечной системы"></canvas>
+<canvas id="view" data-ta="view" aria-label="Трёхмерная модель Солнечной системы"></canvas>
 <div id="labels"></div>
+<div id="aim" hidden><i></i><span></span></div>
 
 <section id="intro">
-  <h1>Солнечная<br>система</h1>
-  <p>Летайте между планетами, крутите время вперёд и назад. Планеты стоят там, где они находятся прямо сейчас.</p>
+  <div id="langs" role="group" data-ta="language"></div>
+  <h1><span data-t="h1a">Солнечная</span><br><span data-t="h1b">система</span></h1>
+  <p data-t="lead">Летайте между планетами, крутите время вперёд и назад. Планеты стоят там, где они находятся прямо сейчас.</p>
   <div class="load"><div class="track"><div id="loadFill"></div></div><span id="loadText" role="status">Загружаем</span></div>
   <div class="start">
-    <button id="goFly" class="main">Сесть в корабль</button>
-    <button id="goMap" class="plain">Посмотреть со стороны</button>
-    <button id="goBirth" class="plain">Небо в день рождения</button>
+    <button id="goShared" class="main" hidden></button>
+    <button id="goFly" class="main" data-t="goFly">Сесть в корабль</button>
+    <button id="goMap" class="plain" data-t="goMap">Посмотреть со стороны</button>
+    <button id="goBirth" class="plain" data-t="goBirth">Небо в день рождения</button>
+    <button id="goSchool" class="plain" data-t="goSchool">Для урока</button>
   </div>
 </section>
 
 <aside id="side" class="ui">
-  <button id="listBtn"><span>Маршрут</span><b id="count"></b></button>
+  <button id="listBtn"><span data-t="route"></span><b id="count"></b></button>
   <div class="track"><div id="bar"></div></div>
   <div id="list"></div>
   <div id="goal">
-    <p>Звание: <b id="rank"></b></p>
+    <p><span data-t="rank"></span> <b id="rank"></b></p>
     <strong id="mName"></strong><p id="mText"></p>
-    <button id="missionsBtn">Все задания</button><button id="birthBtn">Небо в день рождения</button>
+    <button id="missionsBtn" data-t="allMissions"></button>
+    <button id="birthBtn" data-t="birthBtn"></button><button id="schoolBtn" data-t="schoolBtn"></button>
   </div>
 </aside>
 
 <nav id="top" class="ui">
-  <button id="mode">Обзор</button>
-  <button id="all">Вся система</button>
-  <button id="sound">Звук</button>
-  <button id="helpBtn">Помощь</button>
+  <button id="mode"></button>
+  <button id="all" data-t="whole"></button>
+  <button id="sound"></button>
+  <button id="helpBtn" data-t="help"></button>
 </nav>
 
 <article id="card" class="ui" hidden>
-  <button id="cClose" aria-label="Закрыть карточку">×</button>
+  <button id="cClose" data-ta="close">×</button>
   <p id="cType"></p>
   <h2 id="cName"></h2>
   <p id="cText"></p>
+  <div class="tools"><button id="cSay" data-t="listen"></button><button id="cQuiz" data-t="quiz"></button><button id="cLink" data-t="link"></button></div>
   <dl id="cFacts"></dl>
   <dl id="cLive"></dl>
 </article>
@@ -61,81 +74,119 @@
 </div>
 <div id="toast" class="ui" role="status"></div>
 
+<div id="coach" class="ui" role="status" hidden>
+  <small id="coachStep"></small><b id="coachHead"></b><p id="coachText"></p><button id="coachSkip"></button>
+</div>
+<div id="race" class="ui" hidden><strong id="raceTime"></strong><span id="raceRing"></span><button id="raceQuit" data-t="raceQuit"></button></div>
+<div id="countdown" class="ui" hidden></div>
+
+<section id="lesson" class="ui" hidden>
+  <div class="head"><span id="lStep"></span><button id="lSay" data-t="listen"></button><button id="lClose" data-ta="close">×</button></div>
+  <h2 id="lHead"></h2>
+  <p id="lText"></p>
+  <button id="lPair" data-t="compare"></button>
+  <div class="ask"><span data-t="question"></span><p id="lAsk"></p><button id="lAnswerBtn" data-t="answer"></button><p id="lAnswer" hidden></p></div>
+  <div class="foot"><button id="lPrev" class="plain" data-t="prev"></button><button id="lNext" class="main"></button></div>
+</section>
+
 <footer id="clockbar" class="ui">
   <div class="when"><strong id="date"></strong><span id="clock"></span></div>
   <div class="dial">
-    <button id="slower" aria-label="Время медленнее или назад">−</button>
-    <button id="play" aria-label="Пауза"><i></i></button>
-    <button id="faster" aria-label="Время быстрее">+</button>
-    <input id="time" type="range" step="1" value="1" aria-label="Скорость времени">
+    <button id="slower" data-ta="slower">−</button>
+    <button id="play"><i></i></button>
+    <button id="faster" data-ta="faster">+</button>
+    <input id="time" type="range" step="1" value="1" data-ta="speed">
   </div>
   <div class="what"><span id="rate"></span>
-    <select id="events" aria-label="Перейти к дате"><option value="">Перейти к дате</option></select></div>
+    <select id="events" data-ta="jump"></select></div>
 </footer>
 
 <div id="pads" class="ui">
-  <button id="bBack">Назад</button>
-  <button id="bBoost">Форсаж</button>
-  <button id="bGo">Газ</button>
+  <button id="bBack" data-t="bBack"></button>
+  <button id="bBoost" data-t="bBoost"></button>
+  <button id="bGo" data-t="bGo"></button>
 </div>
 
 <dialog id="help">
-  <h2>Управление</h2>
-  <dl class="keys">
-    <div><dt>Мышь</dt><dd>поворот корабля, в обзоре — вращение с зажатой кнопкой</dd></div>
-    <div><dt>W, S</dt><dd>вперёд и назад</dd></div>
-    <div><dt>A, D, стрелки</dt><dd>поворот</dd></div>
-    <div><dt>Q, E</dt><dd>крен</dd></div>
-    <div><dt>Shift</dt><dd>форсаж</dd></div>
-    <div><dt>Пробел</dt><dd>пауза времени</dd></div>
-    <div><dt>Б, Ю</dt><dd>время медленнее и быстрее</dd></div>
-    <div><dt>M</dt><dd>полёт или обзор</dd></div>
-    <div><dt>H</dt><dd>спрятать интерфейс для скриншота</dd></div>
-    <div><dt>N</dt><dd>звук</dd></div>
-  </dl>
-  <p>Подлетите к телу и побудьте рядом несколько секунд, чтобы изучить его. Клик по названию включает автопилот.</p>
-  <p class="fine">Положения планет, их наклон и вращение рассчитаны по данным JPL и МАС. Размеры и расстояния сжаты: в настоящем масштабе планеты были бы невидимыми точками. Орбиты спутников и кометы упрощены. Земля показана по снимкам NASA. Карты остальных планет и Луны: Solar System Scope, CC BY 4.0. Спутники Юпитера, Титан, Плутон и комета нарисованы алгоритмом.</p>
-  <form method="dialog"><button class="main">Понятно</button><button type="button" id="reset" class="plain">Сбросить прогресс</button></form>
+  <h2 data-t="helpH"></h2>
+  <dl class="keys" id="keys"></dl>
+  <p data-t="helpP"></p>
+  <p class="fine" data-t="helpFine"></p>
+  <label class="pick"><span data-t="language"></span><select id="langSel"></select></label>
+  <form method="dialog"><button class="main" data-t="ok"></button><button type="button" id="coachAgain" class="plain" data-t="coachAgain"></button><button type="button" id="reset" class="plain" data-t="reset"></button></form>
 </dialog>
 
 <dialog id="missions">
-  <h2>Задания</h2>
+  <h2 data-t="missionsH"></h2>
   <p id="mRank"></p>
   <ul id="mList"></ul>
-  <form method="dialog"><button class="main">Лететь</button></form>
+  <form method="dialog"><button class="main" data-t="toFly"></button></form>
 </dialog>
 
 <dialog id="birth">
-  <h2>Небо в день рождения</h2>
-  <p>Покажем, где были планеты и Луна в этот день, и нарисуем картинку, которую можно сохранить.</p>
+  <h2 data-t="birthBtn"></h2>
+  <p data-t="birthP"></p>
   <form id="birthForm">
-    <label>Дата рождения<input id="bDate" type="date" min="1900-01-01" required></label>
-    <label>Имя на картинке, если хотите<input id="bName" type="text" maxlength="24" autocomplete="off"></label>
-    <p class="fine">Имя и дата остаются на вашем устройстве.</p>
-    <button class="main">Показать небо</button>
-    <button type="button" class="plain" onclick="this.closest('dialog').close()">Отмена</button>
+    <label><span data-t="birthDate"></span><input id="bDate" type="date" min="1900-01-01" required></label>
+    <label><span data-t="birthName"></span><input id="bName" type="text" maxlength="24" autocomplete="off"></label>
+    <p class="fine" data-t="birthFine"></p>
+    <button class="main" data-t="birthGo"></button>
+    <button type="button" class="plain" data-t="cancel" onclick="this.closest('dialog').close()"></button>
   </form>
 </dialog>
 
 <dialog id="poster">
-  <img id="pImg" alt="Картинка с положением планет в выбранный день" width="1080" height="1350">
+  <img id="pImg" alt="" width="1080" height="1350">
   <div>
     <h2 id="pTitle"></h2>
     <p id="pDate"></p>
     <dl id="pFacts"></dl>
     <div class="acts">
-      <a id="pSave" class="main">Сохранить картинку</a>
-      <button id="pShare" class="plain">Поделиться</button>
-      <button id="pLook" class="plain">Посмотреть в 3D</button>
-      <button id="pAgain" class="plain">Другая дата</button>
+      <a id="pSave" class="main" data-t="save"></a>
+      <button id="pShare" class="plain" data-t="share"></button>
+      <button id="pLook" class="plain" data-t="look"></button>
+      <button id="pAgain" class="plain" data-t="other"></button>
     </div>
   </div>
 </dialog>
 
+<dialog id="raceBox">
+  <h2 id="rHead"></h2>
+  <p id="rText"></p>
+  <p id="rBest"></p>
+  <form method="dialog"><button type="button" id="rGo" class="main"></button><button class="plain" id="rClose"></button></form>
+</dialog>
+
+<dialog id="quiz">
+  <h2 id="qTitle"></h2>
+  <p id="qStep" class="fine"></p>
+  <p id="qAsk"></p>
+  <div id="qOpts"></div>
+  <p id="qNote" role="status"></p>
+  <form method="dialog"><button type="button" id="qNext" class="main" data-t="quizNext"></button><button type="button" id="qAgain" class="main" data-t="raceAgain"></button><button id="qDone" class="plain" data-t="done"></button><button class="plain" data-t="close" id="qClose"></button></form>
+</dialog>
+
+<dialog id="school">
+  <h2 data-t="schoolH"></h2>
+  <p data-t="schoolP"></p>
+  <label class="tick"><input id="bigText" type="checkbox"><span data-t="big"></span></label>
+  <form method="dialog"><button type="button" id="lessonGo" class="main" data-t="lessonGo"></button><button type="button" id="compareGo" class="plain" data-t="compare"></button><button class="plain" data-t="close"></button></form>
+</dialog>
+
+<dialog id="compare">
+  <h2 data-t="compare"></h2>
+  <p class="fine" data-t="compareP"></p>
+  <canvas id="cmpView" width="960" height="440"></canvas>
+  <div class="pair"><select id="cmpA" data-ta="with"></select><select id="cmpB" data-ta="and"></select></div>
+  <p id="cmpText" role="status"></p>
+  <div id="cmpFacts" class="pair"></div>
+  <form method="dialog"><button class="main" data-t="done"></button></form>
+</dialog>
+
 <dialog id="win">
-  <h2>Вся система изучена</h2>
-  <p>Вы побывали у Солнца, восьми планет, Плутона, шести спутников и кометы Галлея. «Вояджеру-2» понадобилось двенадцать лет, чтобы долететь только до Нептуна.</p>
-  <form method="dialog"><button class="main">Лететь дальше</button></form>
+  <h2 data-t="winH"></h2>
+  <p data-t="winP"></p>
+  <form method="dialog"><button class="main" data-t="winBtn"></button></form>
 </dialog>
 
 <noscript>Для игры нужен включённый JavaScript.</noscript>

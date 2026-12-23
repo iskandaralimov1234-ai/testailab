@@ -58,6 +58,7 @@ export class Sound {
   }
 
   discover() { if (this.ctx) [440, 554.4, 659.3, 880].forEach((f, i) => this.tone(f, 0.09, 0.01, 1.6, 'sine', i * 0.11)); }
+  ring(n) { if (this.ctx) this.tone(440 * 2 ** ((n % 12) / 12), 0.1, 0.005, 0.5); }
   click() { if (this.ctx) this.tone(620, 0.035, 0.004, 0.09); }
 
   toggle() {

@@ -9,12 +9,22 @@ import { World } from './world.js';
 import { createShip } from './ship.js';
 import { Sound } from './audio.js';
 import { facts, poster, dateText } from './birthday.js';
+import { L, LANGS, lang, t, nf, firstLang, loadLang, saveLang, translatePage, dateWords, factLabel, factValue } from './i18n.js';
+import { Fleet } from './craft.js';
+import { Race, RACE_DATE } from './race.js';
+import { Quiz } from './quiz.js';
+import { Coach } from './coach.js';
+import { School } from './school.js';
+import { voice } from './voice.js';
 import { MISSIONS, RANKS, Missions } from './missions.js';
 
 const $ = (id) => document.getElementById(id);
 const { clamp, smoothstep, lerp } = THREE.MathUtils;
 const touch = matchMedia('(pointer: coarse)').matches;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+await loadLang(firstLang());
+translatePage();
+
 const T_MIN = Date.UTC(1800, 0, 1), T_MAX = Date.UTC(2100, 0, 1);
 
 // ---------- Рендер ----------
@@ -22,7 +32,7 @@ let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, powerPreference: 'high-performance' });
 } catch (e) {
-  $('loadText').textContent = 'Браузер не смог включить 3D-графику (WebGL 2). Включите аппаратное ускорение или откройте сайт в другом браузере.';
+  $('loadText').textContent = t('webgl');
   throw e;
 }
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -49,6 +59,9 @@ addEventListener('resize', resize);
 
 // ---------- Состояние ----------
 const world = new World(scene);
+const fleet = new Fleet(scene, world);
+const all = [...world.bodies, ...fleet.list]; // тела и аппараты
+const near = (b) => !b.craft || b.active;
 const ship = createShip();
 scene.add(ship.group);
 camera.add(ship.streaks);
@@ -68,8 +81,7 @@ try { found = new Set(JSON.parse(localStorage.getItem('solar.found') || '[]').fi
 
 const missions = new Missions((m, promoted) => {
   sound.discover(); refreshMissions();
-  const r = RANKS[missions.rank].name;
-  toast(`Задание выполнено: ${m.name}`, promoted ? `Новое звание: ${r}. Корабль перекрашен.` : `Выполнено ${missions.done.size} из ${MISSIONS.length}`, 7000);
+  toast(t('missionDone', { m: L.missions[m.id][0] }), promoted ? t('newRank', { r: L.ranks[missions.rank] }) : t('doneOf', { a: missions.done.size, b: MISSIONS.length }), 7000);
 });
 
 const keys = new Set();
@@ -79,59 +91,90 @@ const hold = { go: false, boost: false, back: false };
 
 // ---------- Интерфейс ----------
 const labels = {}, rows = {};
-for (const b of world.bodies) {
+const crafts = document.createElement('p'); crafts.className = 'group';
+for (const b of all) {
   const l = document.createElement('button');
   l.className = 'label'; l.tabIndex = -1; l.style.setProperty('--c', b.color);
-  l.innerHTML = `<i></i><span>${b.name}</span><small></small>`;
+  l.innerHTML = '<i></i><span></span>';
   l.onclick = () => choose(b.id);
   $('labels').append(l);
-  labels[b.id] = { el: l, note: l.querySelector('small') };
+  labels[b.id] = { el: l };
 
   const r = document.createElement('button');
   r.className = b.parent ? 'row moon' : 'row'; r.style.setProperty('--c', b.color);
-  r.innerHTML = `<i></i><span>${b.name}</span><em aria-label="изучено"></em>`;
-  r.onclick = () => { choose(b.id); if (innerWidth < 760) document.body.classList.remove('list-open'); };
+  r.innerHTML = '<i></i><span></span><em></em>';
+  r.onclick = () => { if (innerWidth < 760) document.body.classList.remove('list-open'); choose(b.id); };
+  if (b === fleet.list[0]) $('list').append(crafts);
+  if (b.craft) r.className = 'row moon';
   $('list').append(r);
   rows[b.id] = r;
 }
 $('time').max = RATES.length - 1; $('time').min = -(RATES.length - 1);
-for (const [i, e] of EVENTS.entries()) $('events').append(new Option(e.name, i));
+for (const [code, name] of Object.entries(LANGS)) {
+  const b = document.createElement('button'); b.textContent = name; b.lang = code; b.dataset.lang = code; b.onclick = () => useLang(code);
+  $('langs').append(b); $('langSel').append(new Option(name, code));
+}
+$('langSel').onchange = (e) => useLang(e.target.value);
 
+// Все тексты, которых нет в разметке. Вызывается при старте и при смене языка.
+let timeF;
+function retext() {
+  translatePage();
+  timeF = new Intl.DateTimeFormat(L.locale, { hour: '2-digit', minute: '2-digit' });
+  for (const b of all) {
+    [b.name, b.type, b.text] = (b.craft ? L.craft : L.bodies)[b.id];
+    labels[b.id].el.querySelector('span').textContent = rows[b.id].querySelector('span').textContent = b.name;
+    rows[b.id].querySelector('em').setAttribute('aria-label', t('studied'));
+  }
+  for (const b of document.querySelectorAll('#langs button')) b.setAttribute('aria-pressed', b.dataset.lang === lang);
+  $('langSel').value = lang;
+  $('events').replaceChildren(new Option(t('jump'), ''), ...L.events.map(([name], i) => new Option(name, i)));
+  $('keys').innerHTML = L.keys.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+  $('pImg').alt = t('posterAlt'); $('loadText').textContent = t('loading');
+  $('mode').textContent = t(S.mode === 'fly' ? 'map' : 'fly');
+  showSound(); setRate(S.rate); refreshList(); refreshMissions(); coach.show(); school.show(); showShared();
+  if (!$('card').hidden) showCard(S.focus);
+}
+async function useLang(code) { voice.stop(); await saveLang(code); retext(); }
+
+const studied = () => world.bodies.filter((b) => found.has(b.id)).length;
 function refreshList() {
-  for (const b of world.bodies) {
+  for (const b of all) {
     rows[b.id].classList.toggle('found', found.has(b.id));
     rows[b.id].classList.toggle('on', S.focus === b.id);
     rows[b.id].querySelector('em').textContent = found.has(b.id) ? '✓' : '';
   }
-  $('count').textContent = `${found.size} из ${world.bodies.length}`;
-  $('bar').style.width = `${(found.size / world.bodies.length) * 100}%`;
+  $('count').textContent = t('of', { a: studied(), b: world.bodies.length });
+  crafts.textContent = `${t('crafts')}: ${t('of', { a: found.size - studied(), b: fleet.list.length })}`;
+  $('bar').style.width = `${(studied() / world.bodies.length) * 100}%`;
 }
 
 function refreshMissions() {
-  const r = missions.rank, up = RANKS[r + 1], n = missions.next;
-  ship.paint(RANKS[r].trim);
-  $('rank').textContent = RANKS[r].name;
-  $('mName').textContent = n ? n.name : 'Все задания выполнены';
-  $('mText').textContent = n ? n.text : '';
-  $('mRank').textContent = `Звание: ${RANKS[r].name}. ` + (up ? `До звания «${up.name}» осталось заданий: ${up.need - missions.done.size}.` : 'Выше некуда.');
-  $('mList').innerHTML = MISSIONS.map((m) => `<li class="${missions.done.has(m.id) ? 'done' : ''}"><i aria-hidden="true">${missions.done.has(m.id) ? '✓' : ''}</i><div><b>${m.name}</b><p>${m.text}</p></div></li>`).join('');
+  const r = missions.rank, up = RANKS[r + 1], n = missions.next && L.missions[missions.next.id];
+  ship.paint(RANKS[r].trim); ship.equip(quiz.parts);
+  $('rank').textContent = L.ranks[r];
+  $('mName').textContent = n ? n[0] : t('allDone');
+  $('mText').textContent = n ? n[1] : '';
+  $('mRank').textContent = `${t('rankNow', { r: L.ranks[r] })} ${up ? t('rankLeft', { u: L.ranks[r + 1], n: up.need - missions.done.size }) : t('rankTop')}`;
+  $('mList').innerHTML = MISSIONS.map((m) => `<li class="${missions.done.has(m.id) ? 'done' : ''}"><i aria-hidden="true">${missions.done.has(m.id) ? '✓' : ''}</i><div><b>${L.missions[m.id][0]}</b><p>${L.missions[m.id][1]}</p></div></li>`).join('');
 }
 
-const nf = (x, d = 0) => x.toLocaleString('ru-RU', { maximumFractionDigits: d, minimumFractionDigits: d });
 function distText(au) {
   const km = au * AU_KM;
-  return km >= 1e9 ? `${nf(km / 1e9, 2)} млрд км` : `${nf(km / 1e6, 1)} млн км`;
+  return km >= 1e9 ? t('bkm', { n: nf(km / 1e9, 2) }) : t('mkm', { n: nf(km / 1e6, 1) });
 }
 function lightText(au) {
   const s = (au * AU_KM) / 299792.458;
-  return s < 3600 ? `${nf(Math.floor(s / 60))} мин ${nf(s % 60)} с` : `${nf(Math.floor(s / 3600))} ч ${nf(Math.floor((s % 3600) / 60))} мин`;
+  return s < 3600 ? t('ms', { a: Math.floor(s / 60), b: Math.floor(s % 60) }) : t('hm', { a: Math.floor(s / 3600), b: Math.floor((s % 3600) / 60) });
 }
 
 function showCard(id) {
   const b = world.byId[id];
   $('card').style.setProperty('--c', b.color);
   $('cType').textContent = b.type; $('cName').textContent = b.name; $('cText').textContent = b.text;
-  $('cFacts').innerHTML = Object.entries(b.facts).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+  $('cFacts').innerHTML = (b.craft ? L.craft[id][3] : b.facts.map((f) => [factLabel(f), factValue(f)])).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+  $('cQuiz').hidden = !!b.craft || !found.has(id);
+  if (voice.talking && S.said !== id) voice.stop();
   $('card').hidden = false;
   liveCard();
 }
@@ -140,8 +183,8 @@ function liveCard() {
   if ($('card').hidden) return;
   const rs = Math.hypot(...b.au), re = Math.hypot(b.au[0] - e.au[0], b.au[1] - e.au[1], b.au[2] - e.au[2]);
   const out = [];
-  if (b.id !== 'sun') out.push(['Сейчас до Солнца', distText(rs)], ['Свет от Солнца идёт', lightText(rs)]);
-  if (b.id !== 'earth' && b.id !== 'moon') out.push(['Сейчас до Земли', distText(re)]);
+  if (b.id !== 'sun') out.push([t('nowSun'), distText(rs)], [t('light'), lightText(rs)]);
+  if (b.id !== 'earth' && b.id !== 'moon' && b.id !== 'iss') out.push([t('nowEarth'), distText(re)]);
   $('cLive').innerHTML = out.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
 }
 
@@ -155,14 +198,14 @@ function toast(title, text, ms = 5200) {
 
 // ---------- Время ----------
 function setRate(i) {
+  if (race.on && i) return; // во время гонки планеты стоят
   const n = RATES.length - 1;
   S.rate = clamp(i, -n, n);
   if (S.rate) S.lastRate = S.rate;
-  const r = RATES[Math.abs(S.rate)];
   $('time').value = S.rate;
-  $('rate').textContent = S.rate < 0 ? `Назад: ${r.name.toLowerCase()}` : r.name;
+  $('rate').textContent = S.rate < 0 ? t('backward', { r: L.rates[-S.rate].toLowerCase() }) : L.rates[S.rate];
   $('time').setAttribute('aria-valuetext', $('rate').textContent);
-  $('play').setAttribute('aria-label', S.rate ? 'Поставить время на паузу' : 'Запустить время');
+  $('play').setAttribute('aria-label', t(S.rate ? 'pause' : 'run'));
   $('play').classList.toggle('paused', !S.rate);
 }
 $('time').oninput = (e) => setRate(+e.target.value);
@@ -170,12 +213,12 @@ $('play').onclick = () => { setRate(S.rate ? 0 : S.lastRate); sound.click(); };
 $('slower').onclick = () => { setRate(S.rate - 1); sound.click(); };
 $('faster').onclick = () => { setRate(S.rate + 1); sound.click(); };
 $('events').onchange = (e) => {
-  const ev = EVENTS[+e.target.value];
+  const i = e.target.value, ev = i !== '' && EVENTS[+i], [name, note] = ev ? L.events[+i] : [];
   e.target.selectedIndex = 0; e.target.blur();
   if (!ev) return;
   S.ms = ev.t ?? Date.now(); S.snap = true;
   setRate(ev.body === 'halley' ? 5 : 1);
-  if (ev.note) toast(ev.name, ev.note, 7000);
+  if (note) toast(name, note, 7000);
   if (ev.body) { stepWorld(0); choose(ev.body); }
 };
 
@@ -183,21 +226,35 @@ $('events').onchange = (e) => {
 function setMode(m) {
   S.mode = m;
   document.body.dataset.mode = m;
-  $('mode').textContent = m === 'fly' ? 'Обзор' : 'Полёт';
+  $('mode').textContent = t(m === 'fly' ? 'map' : 'fly');
   ship.group.visible = m === 'fly';
   camera.clearViewOffset();
   keys.clear(); pointer.active = false; hold.go = hold.boost = hold.back = false;
 }
 function choose(id) {
-  S.focus = id;
+  const b = world.byId[id];
   sound.click();
+  if (race.on) return; // в гонке автопилота нет
+  if (b.craft && Math.max(S.ms, 0) < b.since) { S.ms = Date.now(); S.snap = true; setRate(1); stepWorld(0); toast(t('notYetT', { n: b.name }), t('notYetP'), 6000); }
+  if (b.craft && b.parent && Math.abs(S.rate) > 1) setRate(1); // рядом с аппаратом время идёт как обычно
+  if (b.craft && b.parent) awaitDay(b);
+  world.want(b.craft ? b.parent : id);
+  S.focus = id;
   if (S.mode === 'fly') flyTo(id); else lookAt(id);
   showCard(id); refreshList();
+}
+// Аппарат на ночной стороне почти не виден: переводим время до ближайшего дня
+function awaitDay(b) {
+  const lit = () => -v1.copy(b.pos).normalize().dot(b.out), step = b.place ? 1800e3 : 180e3;
+  if (lit() > 0.3) return;
+  for (let i = 0; i < 60 && lit() < 0.45; i++) { S.ms += step; S.snap = true; stepWorld(0); }
+  if (b.place) toast(t('dayT'), t('dayP'), 6000);
 }
 function lookAt(id) {
   const b = world.byId[id], m = S.map;
   m.from.copy(m.at); m.blend = 0;
   m.tDist = b.R * (b.view ? b.view * 1.05 : 3.9);
+  if (b.craft) { m.tDist = b.R * 5; m.tYaw = Math.atan2(b.out.x, b.out.z) + 0.35; m.tPitch = clamp(Math.asin(b.out.y) + 0.2, -1.4, 1.4); m.tYaw = m.yaw + ((((m.tYaw - m.yaw) % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2)) - Math.PI; return; }
   // Камера встаёт с освещённой стороны
   if (id !== 'sun') m.tYaw = Math.atan2(-b.pos.x, -b.pos.z) + 0.75;
   m.tYaw = m.yaw + (((m.tYaw - m.yaw) % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2) - Math.PI;
@@ -208,6 +265,7 @@ function overview() {
   const m = S.map; m.from.copy(m.at); m.blend = 0; m.tDist = 300 * Math.max(1, 1.25 / camera.aspect); m.tPitch = 0.62;
 }
 function toggleMode() {
+  stopRace();
   sound.click();
   if (S.mode === 'fly') {
     S.auto = null;
@@ -216,15 +274,16 @@ function toggleMode() {
     m.at.copy(f.pos); m.dist = v.length(); m.yaw = m.tYaw = Math.atan2(v.x, v.z); m.pitch = m.tPitch = Math.asin(clamp(v.y / m.dist, -1, 1));
     setMode('map'); overview();
   } else { // взлетаем оттуда, где сейчас камера
-    S.pos.copy(camera.position).clampLength(0, 600); S.q.copy(camera.quaternion); S.vel = 0;
+    S.pos.copy(camera.position).clampLength(0, LIMIT); S.q.copy(camera.quaternion); S.vel = 0;
     setMode('fly'); flyTo(S.focus);
   }
 }
 
 // Точка прибытия: рядом с телом, с освещённой стороны
-const UP = new THREE.Vector3(0, 1, 0);
+const UP = new THREE.Vector3(0, 1, 0), LIMIT = 1130; // дальше «Вояджеров» лететь некуда
 function arrival(b, out) {
   const k = b.R * (b.view || 3.3) + 0.5;
+  if (b.craft) return out.copy(b.out).multiplyScalar(0.32).add(b.pos).addScaledVector(UP, 0.05);
   if (b.id === 'sun') return out.copy(S.auto?.from ?? S.pos).setY(0).normalize().multiplyScalar(b.R * 3.4).setY(5);
   out.copy(b.pos).negate().normalize().applyAxisAngle(UP, b.comet ? 1.45 : 0.85);
   out.y += 0.28;
@@ -236,7 +295,7 @@ function flyTo(id) {
   // Дуга в обход Солнца, если прямая проходит слишком близко
   const ab = to.clone().sub(S.pos), t = clamp(-S.pos.dot(ab) / Math.max(ab.lengthSq(), 1e-6), 0, 1);
   const miss = S.pos.clone().addScaledVector(ab, t).length();
-  S.auto = { id, from: S.pos.clone(), q0: S.q.clone(), t: 0, T: clamp(2.6 + Math.sqrt(d) * 0.34, 2.6, 8.5), lift: id === 'sun' ? 0 : Math.max(0, 34 - miss) * 2, dist: d, last: S.pos.clone() };
+  S.auto = { id, from: S.pos.clone(), q0: S.q.clone(), t: 0, T: clamp(2.6 + Math.sqrt(d) * 0.34, 2.6, 11), lift: id === 'sun' ? 0 : Math.max(0, 34 - miss) * 2, dist: d, last: S.pos.clone() };
 }
 
 // ---------- Ввод ----------
@@ -300,8 +359,8 @@ function zoom(k) { S.map.tDist = clamp(S.map.tDist * k, world.byId[S.focus].R * 
 
 function pick(x, y) {
   let best = null, bd = 1e9;
-  for (const b of world.bodies) {
-    if (!b.scr || b.scr.z < 0) continue;
+  for (const b of all) {
+    if (!b.scr || b.scr.z < 0 || !near(b) || (b.craft && !labels[b.id].shown)) continue;
     const d = Math.hypot(b.scr.x - x, b.scr.y - y);
     if (d < Math.max(16, b.scr.r) && b.scr.z < bd) { bd = b.scr.z; best = b; }
   }
@@ -316,12 +375,13 @@ for (const [id, k] of [['bGo', 'go'], ['bBoost', 'boost'], ['bBack', 'back']]) {
 }
 $('mode').onclick = toggleMode;
 $('all').onclick = () => { if (S.mode === 'fly') toggleMode(); else overview(); };
-$('sound').onclick = () => { const on = sound.toggle(); $('sound').setAttribute('aria-pressed', on); $('sound').textContent = on ? 'Звук вкл.' : 'Звук выкл.'; };
-$('sound').textContent = sound.on ? 'Звук вкл.' : 'Звук выкл.'; $('sound').setAttribute('aria-pressed', sound.on);
-$('helpBtn').onclick = () => $('help').showModal();
-$('cClose').onclick = () => { $('card').hidden = true; };
+const showSound = () => { $('sound').setAttribute('aria-pressed', sound.on); $('sound').textContent = t(sound.on ? 'soundOn' : 'soundOff'); };
+$('sound').onclick = () => { if (!sound.toggle()) voice.stop(); showSound(); };
+$('helpBtn').onclick = () => openDialog('help');
+$('coachAgain').onclick = () => { $('help').close(); if (S.mode !== 'fly') toggleMode(); found.delete('moon'); saveFound(); refreshList(); coach.start(); };
+$('cClose').onclick = () => { voice.stop(); $('card').hidden = true; };
 $('listBtn').onclick = () => document.body.classList.toggle('list-open');
-$('reset').onclick = () => { found.clear(); localStorage.removeItem('solar.found'); missions.reset(); refreshList(); refreshMissions(); $('help').close(); toast('Начинаем заново', 'Все тела и задания снова ждут вас.'); };
+$('reset').onclick = () => { found.clear(); saveFound(); missions.reset(); quiz.reset(); refreshList(); refreshMissions(); $('help').close(); toast(t('resetT'), t('resetP')); };
 
 function begin(mode) {
   sound.start();
@@ -333,7 +393,7 @@ function begin(mode) {
     S.q.copy(camera.quaternion);
     setMode('fly'); S.focus = 'earth';
     flyTo('earth');
-    toast('Вы у Земли', touch ? 'Ведите пальцем, чтобы повернуть, и держите «Газ». Или выберите цель в списке.' : 'Мышь поворачивает, W — вперёд. Или выберите цель в списке, и корабль долетит сам.', 8000);
+    if (Coach.fresh && !studied()) coach.start(); else toast(t('atEarth'), t(touch ? 'hintTouch' : 'hintMouse'), 8000);
   } else { S.map.at.copy(e.pos); setMode('map'); overview(); }
   refreshList();
 }
@@ -341,7 +401,7 @@ $('goFly').onclick = () => begin('fly');
 $('goMap').onclick = () => begin('map');
 
 // ---------- День рождения ----------
-const openDialog = (id) => { keys.clear(); pointer.active = false; document.body.classList.remove('list-open'); $(id).showModal(); $(id).scrollTop = 0; };
+function openDialog(id) { keys.clear(); pointer.active = false; document.body.classList.remove('list-open'); if (!$(id).open) $(id).showModal(); $(id).scrollTop = 0; }
 $('missionsBtn').onclick = () => openDialog('missions');
 { const n = new Date(); $('bDate').max = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; }
 const askBirth = () => { sound.start(); openDialog('birth'); };
@@ -350,14 +410,17 @@ let card = null;
 $('birthForm').onsubmit = async (e) => {
   e.preventDefault();
   const [y, m, d] = $('bDate').value.split('-').map(Number), ms = Date.UTC(y, m - 1, d, 12), name = $('bName').value.trim();
-  $('birth').close();
+  $('birth').close(); stopRace(); school.stop();
   if (S.mode === 'intro') begin('map'); else if (S.mode === 'fly') toggleMode(); else overview();
   S.ms = ms; S.snap = true; setRate(0); stepWorld(0);
+  toast(t('drawing'), t('drawingP'), 20000);
+  await world.loaded;
   const canvas = await poster(world, ms, name), blob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
+  $('toast').classList.remove('show');
   if (card) URL.revokeObjectURL(card.url);
   card = { url: URL.createObjectURL(blob), file: new File([blob], `nebo-${$('bDate').value}.png`, { type: 'image/png' }) };
   $('pImg').src = card.url;
-  $('pTitle').textContent = name ? `${name}, вот ваше небо` : 'Ваше небо';
+  $('pTitle').textContent = name ? t('namedSky', { n: name }) : t('yourSky');
   $('pDate').textContent = dateText(ms);
   $('pFacts').innerHTML = facts(world.byId, ms).list.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
   $('pSave').href = card.url; $('pSave').download = card.file.name;
@@ -365,9 +428,130 @@ $('birthForm').onsubmit = async (e) => {
   openDialog('poster');
   missions.complete('birth');
 };
-$('pShare').onclick = () => navigator.share({ files: [card.file], title: 'Моё небо' }).catch(() => {});
+$('pShare').onclick = () => navigator.share({ files: [card.file], title: t('mySky') }).catch(() => {});
 $('pLook').onclick = () => $('poster').close();
 $('pAgain').onclick = () => { $('poster').close(); openDialog('birth'); };
+
+// ---------- Голос, викторина, ссылка ----------
+function saveFound() { localStorage.setItem('solar.found', JSON.stringify([...found])); }
+// auto: рассказ после изучения; молчит, если звук выключен или голоса нет
+function tell(b, auto) {
+  if (auto && !sound.on) return;
+  S.said = b.id; speak(`${b.name}. ${b.text}`, $('cSay'), auto);
+}
+function speak(text, btn, auto) {
+  const label = (on) => { btn.textContent = t(on ? 'stop' : 'listen'); btn.classList.toggle('talking', on); };
+  if (voice.say(text, () => label(false))) label(true);
+  else if (!auto) toast(t('noVoiceT'), t('noVoiceP'), 7000);
+}
+$('cSay').onclick = () => { if (voice.talking) voice.stop(); else tell(world.byId[S.focus]); };
+const quiz = new Quiz((part) => { sound.discover(); if (part) ship.equip(quiz.parts); });
+$('cQuiz').onclick = () => { voice.stop(); quiz.start(S.focus); openDialog('quiz'); };
+
+// Ссылка хранит дату, цель и ракурс: #t=…&at=…&v=поворот,наклон,дальность
+const r3 = (x) => +x.toFixed(3);
+function momentLink() {
+  const b = world.byId[S.focus]; let { yaw, pitch, dist } = S.map;
+  if (S.mode === 'fly') { v1.subVectors(camera.position, b.pos); dist = v1.length(); yaw = Math.atan2(v1.x, v1.z); pitch = Math.asin(clamp(v1.y / dist, -1, 1)); }
+  const dir = lang === 'ru' ? './' : `./${lang}/`; // у каждого языка своя карточка ссылки
+  return new URL(`${dir}#t=${new Date(S.ms).toISOString().slice(0, 16)}&at=${b.id}&v=${r3(yaw)},${r3(pitch)},${r3(dist / b.R)}`, location.origin + location.pathname.replace(/[^/]*$/, '')).href;
+}
+$('cLink').onclick = async () => {
+  const url = momentLink(), b = world.byId[S.focus];
+  if (touch && navigator.share) { try { await navigator.share({ title: `${b.name}, ${dateWords(S.ms)}`, url }); } catch { /* передумали */ } return; }
+  try { await navigator.clipboard.writeText(url); toast(t('linkT'), t('linkP')); } catch { history.replaceState(null, '', url.replace(/.*#/, '#')); toast(t('linkFail'), t('linkP')); }
+};
+function readMoment() {
+  const p = new URLSearchParams(location.hash.slice(1)), ms = Date.parse(`${p.get('t')}Z`), b = world.byId[p.get('at')];
+  if (!b || !(ms >= T_MIN && ms <= T_MAX) || (b.craft && ms < b.since)) return null;
+  const v = (p.get('v') || '').split(',').map(Number);
+  return { ms, id: b.id, v: v.length === 3 && v.every(Number.isFinite) ? v : null };
+}
+let moment = null;
+function showShared() {
+  $('goShared').hidden = !moment; $('goFly').className = moment ? 'plain' : 'main';
+  if (moment) $('goShared').textContent = t('goShared', { b: world.byId[moment.id].name, d: dateWords(moment.ms, { short: true }) });
+}
+function openMoment() {
+  const { id, v } = moment, b = world.byId[id], m = S.map;
+  begin('map'); S.focus = id; world.want(b.craft ? b.parent : id); lookAt(id);
+  if (v) { m.yaw = m.tYaw = v[0]; m.pitch = m.tPitch = clamp(v[1], -1.5, 1.5); m.dist = m.tDist = clamp(v[2] * b.R, b.R * 1.35, 1100); m.from.copy(b.pos); m.blend = 1; }
+  setRate(1); showCard(id); refreshList(); moment = null;
+}
+$('goShared').onclick = openMoment;
+
+// ---------- Гонка ----------
+const race = new Race(scene, world);
+const secs = (x) => t('raceSec', { n: nf(x, 2) });
+function raceBox(end) {
+  $('rHead').textContent = !end ? t('raceH') : race.record ? t('raceNew') : t('raceDone');
+  $('rText').textContent = end ? t('raceTime', { t: secs(race.t) }) : t('raceP', { n: 14 });
+  $('rBest').textContent = race.best ? t('raceBest', { t: secs(race.best) }) : t('raceNone');
+  $('rGo').textContent = t(end ? 'raceAgain' : 'raceGo'); $('rClose').textContent = t(end ? 'done' : 'cancel');
+  openDialog('raceBox');
+}
+// Гонка пока выключена: кнопки raceBtn в разметке нет, трассу нужно упростить
+if ($('raceBtn')) $('raceBtn').onclick = () => raceBox(false);
+$('rGo').onclick = () => {
+  $('raceBox').close(); coach.stop(); school.stop(); voice.stop();
+  if (S.mode !== 'fly') toggleMode();
+  $('card').hidden = $('scan').hidden = true; $('toast').classList.remove('show');
+  const f = world.byId[S.focus];
+  before ??= { ms: S.ms, id: S.focus, at: S.pos.clone().sub(f.pos), q: S.q.clone() };
+  S.ms = RACE_DATE; S.snap = true; setRate(0); stepWorld(0);
+  race.begin(); S.auto = null; S.vel = S.yaw = S.pitch = S.roll = 0; pointer.active = false;
+  S.pos.copy(race.start); m1.lookAt(S.pos, race.rings[0].position, UP); S.q.setFromRotationMatrix(m1); S.camSnap = true;
+  document.body.classList.add('racing'); $('race').hidden = false;
+  count();
+};
+function count() { $('countdown').hidden = false; $('countdown').textContent = Math.ceil(race.wait); sound.click(); }
+function stopRace() { if (!race.on) return; race.stop(); endRace(); }
+let before = null; // дата и место корабля до гонки: после неё возвращаемся туда же
+function endRace() {
+  document.body.classList.remove('racing'); $('race').hidden = $('countdown').hidden = true;
+  S.ms = before.ms; S.snap = true; S.focus = before.id; stepWorld(0);
+  S.pos.copy(world.byId[before.id].pos).add(before.at); S.q.copy(before.q); S.vel = 0; S.camSnap = true;
+  before = null; setRate(1); refreshList();
+}
+$('raceQuit').onclick = stopRace;
+function stepRace(dt) {
+  if (race.wait > 0) { S.pos.copy(race.start); S.vel = 0; }
+  const what = race.step(dt, S.pos);
+  if (what === 'count') count();
+  if (what === 'go') { $('countdown').textContent = t('raceStart'); sound.discover(); setTimeout(() => { $('countdown').hidden = true; }, 700); }
+  if (what === 'ring') sound.ring(race.i);
+  if (what === 'finish') { sound.discover(); endRace(); raceBox(true); return; }
+  $('raceTime').textContent = secs(race.t); $('raceRing').textContent = t('raceRing', { a: Math.min(race.i + 1, 14), b: 14 });
+}
+// Стрелка на следующее кольцо: рядом с ним или у края экрана
+function placeAim() {
+  const m = race.target; $('aim').hidden = !m; if (!m) return;
+  v1.copy(m.position).applyMatrix4(camera.matrixWorldInverse); v2.copy(m.position).project(camera);
+  let x = (v2.x * 0.5 + 0.5) * W, y = (-v2.y * 0.5 + 0.5) * H; const pad = 46, inside = v1.z < 0 && x > pad && x < W - pad && y > pad + 40 && y < H - pad;
+  if (!inside) {
+    const l = Math.hypot(v1.x, v1.y) || 1, dx = v1.x / l, dy = -v1.y / l, k = Math.min((W / 2 - pad) / Math.max(1e-3, Math.abs(dx)), (H / 2 - pad - 50) / Math.max(1e-3, Math.abs(dy)));
+    x = W / 2 + dx * k; y = H / 2 + dy * k; $('aim').style.setProperty('--a', `${Math.atan2(dy, dx)}rad`);
+  }
+  $('aim').classList.toggle('in', inside); $('aim').style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
+  $('aim').lastChild.textContent = nf(S.pos.distanceTo(m.position), 1);
+}
+
+// ---------- Обучение и школа ----------
+const coach = new Coach(touch, rows);
+const school = new School({
+  open: openDialog, tex: (id) => world.tex[id === 'earth' ? 'earth-day' : id]?.image, say: speak,
+  goto(stop) {
+    stopRace(); coach.stop();
+    if (S.mode === 'intro') begin('map'); else if (S.mode === 'fly') toggleMode();
+    S.ms = stop.date ?? (school.i > 0 && S.ms < Date.UTC(2050, 0, 1) ? S.ms : Date.now()); S.snap = true; stepWorld(0);
+    if (stop.all) { overview(); S.map.tDist = 215 * Math.max(1, 1.25 / camera.aspect); } else { S.focus = stop.body; world.want(stop.body); lookAt(stop.body); }
+    if (stop.body === 'earth') S.map.tYaw += 0.75; // видно и день, и ночь
+    setRate(stop.rate); refreshList();
+  },
+  end(done) { if (done) toast(t('lessonEndT'), t('lessonEndP'), 9000); setRate(1); if (S.ms > Date.UTC(2050, 0, 1)) { S.ms = Date.now(); S.snap = true; } showCard(S.focus); },
+});
+const askSchool = () => { sound.start(); openDialog('school'); };
+$('schoolBtn').onclick = askSchool; $('goSchool').onclick = askSchool;
 
 // ---------- Кадр ----------
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), q1 = new THREE.Quaternion(), m1 = new THREE.Matrix4(), eul = new THREE.Euler();
@@ -376,9 +560,10 @@ const FWD = new THREE.Vector3(0, 0, -1);
 function stepWorld(dt) {
   const r = Math.sign(S.rate) * RATES[Math.abs(S.rate)].s;
   let ms = S.ms + r * dt * 1000;
-  if (ms < T_MIN || ms > T_MAX) { ms = clamp(ms, T_MIN, T_MAX); setRate(0); missions.complete('edge'); toast('Край шкалы времени', 'Орбиты здесь рассчитаны с 1800 по 2100 год.'); }
+  if (ms < T_MIN || ms > T_MAX) { ms = clamp(ms, T_MIN, T_MAX); setRate(0); missions.complete('edge'); toast(t('edgeT'), t('edgeP')); }
   S.ms = ms;
   world.update(daysFromMs(ms), r / 86400, dt, S.snap);
+  fleet.update(ms, daysFromMs(ms), r / 86400, dt, S.snap);
   const jumped = S.snap; S.snap = false;
   return jumped;
 }
@@ -387,28 +572,29 @@ function stepWorld(dt) {
 // Важнее выбранная цель, затем самое маленькое тело: иначе Юпитер всегда заслонит Ио.
 function nearby(range, skipFound) {
   let best = null;
-  for (const b of world.bodies) {
-    if (S.pos.distanceTo(b.pos) > range(b) || (skipFound && found.has(b.id))) continue;
+  for (const b of all) {
+    if (!near(b) || S.pos.distanceTo(b.pos) > range(b) || (skipFound && found.has(b.id))) continue;
     if (b.id === S.focus) return b;
     if (!best || b.R < best.R) best = b;
   }
   return best;
 }
-const zoneOf = (b) => (b.id === 'sun' ? 0 : Math.max(b.R * 4 + 2, b.R * ((b.view || 0) + 2) + 1));
+const zoneOf = (b) => (b.craft ? 0.75 : b.id === 'sun' ? 0 : Math.max(b.R * 4 + 2, b.R * ((b.view || 0) + 2) + 1));
 
 function stepFly(dt, jumped) {
   // Рядом с телом корабль движется вместе с ним
   if (!S.auto) {
     // delta уже применена к телам, поэтому окрестность считаем по прежнему положению
-    for (const b of world.bodies) b.pos.sub(b.delta);
+    for (const b of all) b.pos.sub(b.delta);
     const lock = nearby(zoneOf) || nearby((b) => zoneOf(b) * 2.4);
     const w = lock ? 1 - smoothstep(S.pos.distanceTo(lock.pos), zoneOf(lock), zoneOf(lock) * 2.4) : 0;
-    for (const b of world.bodies) b.pos.add(b.delta);
+    for (const b of all) b.pos.add(b.delta);
     if (lock) S.pos.addScaledVector(lock.delta, jumped && w > 0 ? 1 : w);
   }
 
   const on = (...c) => c.some((k) => keys.has(k));
-  const go = on('KeyW') || hold.go, back = on('KeyS') || hold.back, boost = on('ShiftLeft', 'ShiftRight') || hold.boost;
+  const held3 = race.on && race.wait > 0; // отсчёт перед стартом
+  const go = !held3 && (on('KeyW') || hold.go), back = on('KeyS') || hold.back, boost = on('ShiftLeft', 'ShiftRight') || hold.boost;
   let yaw = 0, pitch = 0, roll = 0;
   if (on('KeyA', 'ArrowLeft')) yaw += 1;
   if (on('KeyD', 'ArrowRight')) yaw -= 1;
@@ -431,7 +617,7 @@ function stepFly(dt, jumped) {
     v2.subVectors(S.pos, a.last);
     if (a.t < dt * 2 || v2.lengthSq() < 1e-8) v2.subVectors(v1, a.from);
     const turn = smoothstep(t, 0.52, 0.94);
-    v2.normalize(); v3.subVectors(b.pos, S.pos).normalize();
+    v2.normalize(); v3.subVectors(b.pos, S.pos); if (b.craft) v3.addScaledVector(v1.set(0, 1, 0).applyQuaternion(S.q), -0.12); v3.normalize(); // аппарат виден над кораблём
     v2.lerp(v3, turn);
     if (v2.lengthSq() > 1e-6) { m1.lookAt(v3.set(0, 0, 0), v2, UP); q1.setFromRotationMatrix(m1); S.q.slerp(q1, 1 - Math.exp(-dt * lerp(2.2, 7, t))); }
     const speed = Math.sin(Math.PI * t);
@@ -450,18 +636,19 @@ function stepFly(dt, jumped) {
     S.q.multiply(q1.setFromEuler(eul.set(S.pitch * dt * 1.15, S.yaw * dt * 1.25, S.roll * dt * 1.6))).normalize();
 
     // Чем ближе к поверхности, тем медленнее: можно и лететь далеко, и маневрировать рядом
-    const free = Math.max(0, Math.min(...world.bodies.map((b) => S.pos.distanceTo(b.pos) - b.R)));
+    const free = Math.max(0, Math.min(...all.filter(near).map((b) => S.pos.distanceTo(b.pos) - b.R + (b.craft ? 0.4 : 0))));
     const top = clamp(free * 0.75, 0.55, 34) * (boost ? 2.8 : 1);
     const want = go ? top : back ? -top * 0.4 : 0;
     S.vel += (want - S.vel) * (1 - Math.exp(-dt * (Math.abs(want) < Math.abs(S.vel) ? 2.6 : 1.5)));
     S.pos.addScaledVector(v1.copy(FWD).applyQuaternion(S.q), S.vel * dt);
     power = go ? (boost ? 1 : 0.6) : clamp(Math.abs(S.vel) / 30, 0, 0.25);
     warp = clamp((Math.abs(S.vel) - 16) / 60, 0, 1);
-    if (S.pos.length() > 620) { S.pos.setLength(620); }
+    if (S.pos.length() > LIMIT) S.pos.setLength(LIMIT);
   }
   let hot = false;
-  for (const b of world.bodies) {
-    const min = b.R * (b.id === 'sun' ? 1.35 : 1.06) + 0.16;
+  for (const b of all) {
+    if (!near(b)) continue;
+    const min = b.craft ? b.R + 0.08 : b.R * (b.id === 'sun' ? 1.35 : 1.06) + 0.16;
     v1.subVectors(S.pos, b.pos);
     if (v1.length() < min) { S.pos.copy(b.pos).add(v1.setLength(min)); if (!S.auto) S.vel *= 0.9; }
     if (b.id === 'sun' && v1.length() < b.R * 1.9) hot = true;
@@ -480,14 +667,15 @@ function stepFly(dt, jumped) {
   camera.updateProjectionMatrix();
   ship.update(world.time, dt, power, calm ? 0 : warp);
   sound.power(power);
-  scan(dt);
+  if (race.on) stepRace(dt); else scan(dt);
+  coach.update(dt, { S, found, gas: go });
   if (!S.auto) missions.check(dt, { S, B: world.byId, W, H }); // автопилот задания не выполняет
 }
 
 function scan(dt) {
   let b = null, held = false; // held: выбранная цель ещё рядом, сосед не должен её перехватить
   if (!S.auto || S.auto.t / S.auto.T > 0.85) {
-    const range = (o) => o.R * ((o.view || 3.3) + 1.2) + 1;
+    const range = (o) => o.craft ? 0.62 : o.R * ((o.view || 3.3) + 1.2) + 1;
     b = nearby(range, true) || nearby(range, false);
     held = S.pos.distanceTo(world.byId[S.focus].pos) <= range(world.byId[S.focus]);
   }
@@ -498,17 +686,18 @@ function scan(dt) {
   $('scan').hidden = !active;
   if (!active) return;
   S.scanT += dt / 3.2;
-  $('scanName').textContent = `Изучаем: ${b.name}`;
+  $('scanName').textContent = t('scan', { n: b.name });
   $('scanFill').style.transform = `scaleX(${Math.min(1, S.scanT)})`;
   if (S.scanT < 1) return;
-  found.add(b.id);
-  localStorage.setItem('solar.found', JSON.stringify([...found]));
-  sound.discover(); refreshList();
+  found.add(b.id); saveFound();
+  sound.discover();
   if (!held) S.focus = b.id;
-  if (S.focus === b.id) showCard(b.id);
+  if (S.focus === b.id) { showCard(b.id); tell(b, true); }
   refreshList();
-  if (found.size === world.bodies.length) $('win').showModal();
-  else toast(`Изучено: ${b.name}`, `Осталось тел: ${world.bodies.length - found.size}`);
+  const left = world.bodies.length - studied(), lost = fleet.list.filter((c) => !found.has(c.id)).length;
+  if (b.craft) toast(t('craftFound', { n: b.name }), lost ? t('craftLeft', { n: lost }) : t('craftAll'));
+  else if (!left) openDialog('win');
+  else if (!coach.on) toast(t('scanned', { n: b.name }), t('left', { n: left }));
 }
 
 function stepMap(dt) {
@@ -525,6 +714,8 @@ function stepMap(dt) {
     if (keys.has('ArrowDown')) m.tPitch = Math.max(-1.5, m.tPitch - dt);
     if (keys.has('KeyW')) zoom(Math.exp(-dt * 1.4));
     if (keys.has('KeyS')) zoom(Math.exp(dt * 1.4));
+    // На телефоне панель урока закрывает верх экрана, поэтому планету опускаем
+    if (school.on && W < 760) camera.setViewOffset(W, H, 0, -H * 0.14, W, H); else if (camera.view?.enabled) camera.clearViewOffset();
     m.blend = Math.min(1, m.blend + dt / 1.5);
     const e = m.blend * m.blend * (3 - 2 * m.blend), k = 1 - Math.exp(-dt * 4);
     m.at.lerpVectors(m.from, b.pos, e);
@@ -532,7 +723,7 @@ function stepMap(dt) {
   }
   camera.position.set(Math.sin(m.yaw) * Math.cos(m.pitch), Math.sin(m.pitch), Math.cos(m.yaw) * Math.cos(m.pitch)).multiplyScalar(m.dist).add(m.at);
   // Не проваливаемся внутрь тел во время перелёта камеры
-  for (const o of world.bodies) { v1.subVectors(camera.position, o.pos); const min = o.R * 1.2; if (v1.length() < min) camera.position.copy(o.pos).add(v1.setLength(min)); }
+  for (const o of world.bodies) { v1.subVectors(camera.position, o.pos); const min = o.R * (b.parent === o.id && b.craft ? 1.06 : 1.2); if (v1.length() < min) camera.position.copy(o.pos).add(v1.setLength(min)); }
   camera.up.set(0, 1, 0); camera.lookAt(m.at);
   camera.fov = camera.aspect < 0.8 ? 62 : 46; camera.updateProjectionMatrix();
   ship.update(world.time, dt, 0, 0);
@@ -543,7 +734,7 @@ function placeLabels() {
   camera.updateMatrixWorld();
   const f = H / 2 / Math.tan((camera.fov * Math.PI) / 360), taken = [];
   const items = [];
-  for (const b of world.bodies) {
+  for (const b of all) {
     v1.copy(b.pos).applyMatrix4(camera.matrixWorldInverse);
     const z = -v1.z, dist = v1.length();
     v2.copy(b.pos).project(camera);
@@ -554,11 +745,12 @@ function placeLabels() {
   for (const b of items) {
     const s = b.scr, L = labels[b.id];
     let show = S.mode !== 'intro' && s.z > 0 && s.x > -40 && s.x < W + 40 && s.y > 0 && s.y < H && s.r < H * 0.3;
-    if (show && b.parent) show = s.z < 70 && world.byId[b.parent].scr.r > 6;
+    if (b.craft) show = show && b.active && (S.focus === b.id || s.z < (b.parent ? 9 : 200));
+    else if (show && b.parent) show = s.z < 70 && world.byId[b.parent].scr.r > 6;
     if (show) for (const o of world.bodies) { // спрятано за другим телом
       if (o !== b && o.scr.z > 0 && o.scr.z < s.z && Math.hypot(o.scr.x - s.x, o.scr.y - s.y) < o.scr.r) { show = false; break; }
     }
-    if (show && taken.some((t) => Math.abs(t.x - s.x) < 92 && Math.abs(t.y - s.y - 0) < 20)) show = false;
+    if (show && taken.some((t) => Math.abs(t.x - s.x) < 92 && Math.abs(t.y - s.y) < 20)) show = false;
     if (show) taken.push(s);
     if (L.shown !== show) { L.el.classList.toggle('show', show); L.shown = show; }
     if (!show) continue;
@@ -568,16 +760,14 @@ function placeLabels() {
   }
 }
 
-const dateF = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
-const timeF = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' });
 let slow = 0, frames = 0, acc = 0, weak = 0;
 function hud(dt) {
   const slowTime = Math.abs(S.rate) <= 5;
-  $('date').textContent = dateF.format(S.ms);
+  $('date').textContent = dateWords(S.ms);
   $('clock').textContent = slowTime ? timeF.format(S.ms) : '';
   const a = S.auto && world.byId[S.auto.id];
-  $('status').textContent = document.body.classList.contains('hot') ? 'Слишком близко к Солнцу!'
-    : a ? `Автопилот: ${a.name}` : '';
+  $('status').textContent = document.body.classList.contains('hot') ? t('hot')
+    : a ? t('auto', { n: a.name }) : '';
   slow += dt;
   if (slow > 0.4) { slow = 0; liveCard(); }
   // Если кадров мало, снижаем чёткость, а не плавность
@@ -593,19 +783,25 @@ function frame(dt) {
   const jumped = stepWorld(dt);
   if (S.mode === 'fly') stepFly(dt, jumped); else stepMap(dt);
   world.faceCamera(camera, dpr);
-  placeLabels();
+  placeLabels(); placeAim();
   hud(dt);
   composer.render(dt);
 }
 
 // ---------- Запуск ----------
-setRate(1); refreshList(); refreshMissions(); resize(); setMode('intro');
-$('events').selectedIndex = 0;
-await world.build(renderer, touch, (k, text) => { $('loadFill').style.transform = `scaleX(${k})`; $('loadText').textContent = text; });
+retext(); resize(); setMode('intro');
+try {
+  await world.build(renderer, touch, (k) => { $('loadFill').style.transform = `scaleX(${k})`; });
+} catch (e) { $('loadText').textContent = t('noload'); throw e; }
+moment = readMoment();
+if (moment) { S.ms = moment.ms; S.focus = moment.id; world.want(moment.id); }
 stepWorld(0);
-{ const e = world.byId.earth; S.map.tYaw = Math.atan2(-e.pos.x, -e.pos.z) + 0.95; }
+{ const e = world.byId[S.focus]; S.map.tYaw = Math.atan2(-e.pos.x, -e.pos.z) + 0.95; }
+showShared(); refreshList();
 frame(0.016);
 document.body.classList.add('ready');
+world.loadRest(); if (moment) world.want(moment.id);
+addEventListener('hashchange', () => { const m = readMoment(); if (m) location.reload(); });
 let last = performance.now();
 renderer.setAnimationLoop((now) => { const dt = clamp((now - last) / 1000, 0.001, 0.08); last = now; frame(dt); });
-window.__solar = { S, world, camera, frame, renderer, found, flyTo, choose, setRate, begin, toggleMode, missions };
+window.__solar = { S, world, fleet, camera, frame, renderer, found, flyTo, choose, setRate, begin, toggleMode, missions, race, quiz, coach, school, voice, ship, useLang, momentLink };

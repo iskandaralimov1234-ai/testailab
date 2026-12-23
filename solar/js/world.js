@@ -5,6 +5,7 @@ import { TAU, RAD, helio, orbitPoints, toScene, axis, moonAngles, squeeze } from
 
 const RELIEF = new Set(['mercury', 'moon', 'mars', 'io', 'europa', 'ganymede', 'callisto', 'pluto', 'halley']);
 const BIG = new Set(['mars.webp', 'moon.webp', 'jupiter.webp']); // для телефонов есть уменьшенные карты
+const plain = (hex) => { const c = new THREE.Color(hex).getHex(), t = new THREE.DataTexture(new Uint8Array([c >> 16, (c >> 8) & 255, c & 255, 255]), 1, 1); t.needsUpdate = true; return t; };
 const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 
 const NOISE = /* glsl */ `
@@ -87,7 +88,7 @@ void main(){
     vec3 H=normalize(L+Vw);
     col+=water*(1.-cloud)*vec3(1.,.82,.6)*(pow(max(dot(N,H),0.),260.)*.55+pow(max(dot(N,H),0.),28.)*.07)*smoothstep(0.,.15,g);
     col=mix(col,vec3(1.14,1.17,1.2)*dayc+vec3(.55,.25,.1)*band0(g),cloud*.94);
-    vec3 nt=lin(texture2D(night,vUv).rgb);
+    vec3 nt=texture2D(night,vUv).rgb; nt=lin(nt)*smoothstep(-.12,-.02,nt.r-nt.b)*1.4; // только тёплые огни, без голубого льда
     col+=nt*vec3(1.5,1.12,.7)*2.3*smoothstep(.06,-.14,g)*(1.-cloud*.75);
   #else
     col=alb*day;
@@ -239,18 +240,11 @@ export class World {
 
   async build(renderer, small, onStep) {
     const { scene } = this;
-    const pause = () => new Promise((r) => setTimeout(r, 0));
     let done = 0;
-    const names = this.bodies.filter((b) => b.id !== 'sun' && b.id !== 'earth').flatMap((b) => [`${b.id}.webp`, ...(RELIEF.has(b.id) ? [`${b.id}-relief.webp`] : [])]);
-    names.push('sky.webp', 'clouds.webp', 'earth-day.jpg', 'earth-night.jpg', 'earth-relief.png');
-    const tex = {};
-    await Promise.all(names.map(async (f) => {
-      const t = await new THREE.TextureLoader().loadAsync(new URL(`../img/${small && BIG.has(f) ? f.replace('.', '-2k.') : f}`, import.meta.url).href);
-      t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8;
-      tex[f.split('.')[0]] = t;
-      onStep((++done / names.length) * 0.8, 'Загружаем планеты');
-    }));
-    this.tex = tex;
+    const tex = (this.tex = {});
+    this.small = small; this.renderer = renderer;
+    const first = ['sky', 'clouds', 'earth-day', 'earth-night', 'earth-relief'];
+    await Promise.all(first.map(async (n) => { await this.fetchMap(n); onStep(++done / first.length); }));
     this.sky = new THREE.Group();
     const dome = new THREE.Mesh(new THREE.SphereGeometry(1600, 48, 32), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: { map: { value: tex.sky } },
@@ -268,11 +262,7 @@ export class World {
     scene.add(this.belt);
 
     const sphere = new THREE.SphereGeometry(1, 128, 80), glow = glowTexture();
-    let k = 0;
     for (const b of this.bodies) {
-      onStep(0.8 + 0.2 * (++k / this.bodies.length), `Готовим: ${b.name}`);
-      if (b.id !== 'sun') renderer.initTexture(tex[b.id === 'earth' ? 'earth-day' : b.id]);
-      await pause();
       b.group = new THREE.Group();
       scene.add(b.group);
       if (b.pole) { const a = axis(b.pole); b.P = V(a.pole); b.N = V(a.node); }
@@ -294,6 +284,29 @@ export class World {
       }
     }
   }
+
+  async fetchMap(name) {
+    const file = `${name}.webp`;
+    const t = await new THREE.TextureLoader().loadAsync(new URL(`../img/${this.small && BIG.has(file) ? `${name}-2k.webp` : file}`, import.meta.url).href);
+    t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8;
+    await t.image.decode?.().catch(() => {}); // распаковываем заранее, чтобы кадр не дёрнулся
+    this.renderer.initTexture(t);
+    return (this.tex[name] = t);
+  }
+
+  // Остальные карты догружаются уже в полёте: по три сразу, выбранная цель вне очереди
+  loadRest() {
+    this.queue = ['moon', 'mars', 'venus', 'mercury', 'jupiter', 'saturn', 'io', 'europa', 'ganymede', 'callisto', 'titan', 'uranus', 'neptune', 'pluto', 'halley'];
+    const one = async (id, n = 0) => {
+      try {
+        const u = this.byId[id].mesh.material.uniforms, [map, relief] = await Promise.all([this.fetchMap(id), RELIEF.has(id) ? this.fetchMap(`${id}-relief`) : null]);
+        u.map.value = map; if (relief) u.relief.value = relief;
+      } catch { if (n < 4) { await new Promise((r) => setTimeout(r, 1500 * (n + 1))); return one(id, n + 1); } }
+    };
+    const worker = async () => { while (this.queue.length) await one(this.queue.shift()); };
+    return (this.loaded = Promise.all([worker(), worker(), worker()]));
+  }
+  want(id) { const i = this.queue?.indexOf(id) ?? -1; if (i > 0) this.queue.unshift(...this.queue.splice(i, 1)); }
 
   buildSun(b, sphere) {
     b.mesh = new THREE.Mesh(sphere, new THREE.ShaderMaterial({
@@ -319,8 +332,8 @@ export class World {
       bump: { value: { earth: 5, europa: 2.5, io: 2.5 }[b.id] ?? 4.2 },
     };
     const defines = {}, { tex } = this;
-    u.map = { value: tex[b.id === 'earth' ? 'earth-day' : b.id] };
-    if (RELIEF.has(b.id) || b.id === 'earth') { u.relief = { value: tex[`${b.id}-relief`] }; defines.RELIEF = 1; }
+    u.map = { value: b.id === 'earth' ? tex['earth-day'] : plain(b.color) };
+    if (RELIEF.has(b.id) || b.id === 'earth') { u.relief = { value: tex[`${b.id}-relief`] ?? plain('#808080') }; defines.RELIEF = 1; }
     if (b.id === 'earth') { u.night = { value: tex['earth-night'] }; u.clouds = { value: tex.clouds }; defines.EARTH = 1; }
     if (b.ring) defines.RINGS = 1;
     if (b.id === 'uranus') defines.URANUS = 1;
