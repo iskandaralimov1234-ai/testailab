@@ -48,7 +48,8 @@ export function plan(d) {
 export const genomeSize = (P) => P.inputs * HIDDEN + (HIDDEN + 1) * P.joints.length + 1;
 
 export class Walker {
-  constructor(design, P, genome, cond) {
+  constructor(design, P, genome, cond, limit = LIMIT) {
+    this.limit = limit;
     this.design = design; this.P = P; this.w = genome; this.c = cond;
     const { N, joints } = P;
     this.x = new Float64Array(N); this.y = new Float64Array(N);
@@ -144,7 +145,7 @@ export class Walker {
     this.dist = this.cx() - this.x0;
     if (this.dist > this.best + .15) { this.best = this.dist; this.bestT = this.t; }
     if (y[0] - ground(this.c, x[0]) < this.low) this.dead = 'fell';
-    else if (this.t >= LIMIT) this.dead = 'time'; else if (this.t - this.bestT > 3.5) this.dead = 'stuck';
+    else if (this.t >= this.limit) this.dead = 'time'; else if (this.t - this.bestT > 3.5) this.dead = 'stuck';
   }
 }
 const d2 = (n, a, b) => (n[a][0] - n[b][0]) ** 2 + (n[a][1] - n[b][1]) ** 2;
