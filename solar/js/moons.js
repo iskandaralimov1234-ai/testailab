@@ -97,8 +97,8 @@ export class Moons {
   }
 
   build(renderer, small) {
-    this.renderer = renderer; this.width = small ? 768 : 1536; this.segs = small ? 56 : 80;
-    this.ball = new THREE.SphereGeometry(1, 96, 64);
+    this.renderer = renderer; this.width = small ? 512 : 1536; this.segs = small ? 56 : 80;
+    this.ball = small ? new THREE.SphereGeometry(1, 64, 40) : new THREE.SphereGeometry(1, 96, 64);
     for (const f of this.fams) {
       const n = f.list.length, g = new THREE.BufferGeometry(), tint = [], own = [], rad = [], lum = [], c = new THREE.Color();
       for (const b of f.list) {

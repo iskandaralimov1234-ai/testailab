@@ -6,6 +6,7 @@ import { EPOCH } from './moons-data.js';
 import { TAU, RAD, helio, orbitPoints, toScene, axis, moonAngles, squeeze } from './astro.js';
 
 const RELIEF = new Set(['mercury', 'moon', 'mars', 'io', 'europa', 'ganymede', 'callisto', 'pluto', 'halley']);
+const FIRST = ['earth', 'sky', 'moon'], KEEP = 3; // на телефоне остальные карты грузятся, когда к планете летят, и в памяти их не больше трёх
 const STRIP = 2 ** 19; // пикселей в одной полоске карты
 const USED = new Set(['earth-day', 'moon', 'mars', 'venus', 'mercury', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto', 'io', 'europa', 'ganymede', 'callisto', 'titan']); // нужны ещё для урока и плаката
 // Умеет ли браузер распаковывать картинку сразу перевёрнутой: старые Safari и Firefox это пропускают
@@ -17,7 +18,7 @@ async function flipWorks() {
     x.drawImage(b, 0, 0); return x.getImageData(0, 0, 1, 1).data[2] > 200;
   } catch { return false; }
 }
-const BIG = new Set(['mars.webp', 'moon.webp', 'jupiter.webp']); // для телефонов есть уменьшенные карты
+const BIG = new Set(['mars.webp', 'moon.webp', 'jupiter.webp', 'earth-day.webp', 'clouds.webp', 'sky.webp']); // для телефонов есть уменьшенные карты
 const plain = (hex) => { const c = new THREE.Color(hex).getHex(), t = new THREE.DataTexture(new Uint8Array([c >> 16, (c >> 8) & 255, c & 255, 255]), 1, 1); t.needsUpdate = true; return t; };
 const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 
@@ -135,9 +136,9 @@ varying vec3 vN,vP,vO; uniform float time;
 ${NOISE}
 void main(){
   vec3 p=normalize(vO); float t=time*.05;
-  vec3 w=vec3(fbm(p*3.+t,3),fbm(p*3.+4.-t,3),fbm(p*3.+8.,3));
-  float n=fbm(p*7.+w*2.+t,5), g=1.-abs(gnoise(p*26.+w*5.+vec3(0.,time*.18,0.)));
-  float spots=smoothstep(.30,.46,fbm(p*2.6+vec3(3.,t*.3,1.),4));
+  vec3 w=vec3(fbm(p*3.+t,3-LITE),fbm(p*3.+4.-t,3-LITE),fbm(p*3.+8.,3-LITE));
+  float n=fbm(p*7.+w*2.+t,5-LITE*2), g=1.-abs(gnoise(p*26.+w*5.+vec3(0.,time*.18,0.)));
+  float spots=smoothstep(.30,.46,fbm(p*2.6+vec3(3.,t*.3,1.),4-LITE*2));
   float mu=max(dot(normalize(vN),normalize(cameraPosition-vP)),0.);
   float b=(.62+n*1.1+g*g*.42)*(1.-spots*.7)*(.42+.62*sqrt(mu));
   vec3 col=mix(vec3(.75,.10,.01),vec3(1.9,.92,.28),clamp(b,0.,1.)); col+=vec3(1.,.8,.5)*pow(max(b-.85,0.),2.)*1.2;
@@ -150,7 +151,7 @@ ${NOISE}
 void main(){
   vec2 q=(vUv-.5)*2.; float r=length(q)*5.; if(r>5.||r<.9) discard;
   vec2 a=q/length(q);
-  float ray=.6+.9*fbm(vec3(a*2.6,time*.03),4)+.5*fbm(vec3(a*8.,time*.05+r*.15),3);
+  float ray=.6+.9*fbm(vec3(a*2.6,time*.03),4-LITE*2)+.5*fbm(vec3(a*8.,time*.05+r*.15),3-LITE);
   float f=exp(-(r-1.)*2.3)*.95*ray+.06*exp(-(r-1.)*.8);
   f*=smoothstep(5.,3.,r)*smoothstep(.9,1.,r);
   gl_FragColor=vec4(mix(vec3(1.,.42,.12),vec3(1.,.78,.5),exp(-(r-1.)*2.))*max(f,0.)*.8,1.);
@@ -300,7 +301,7 @@ export class World {
     this.dots = makeDots(this.bodies.filter((b) => b.id !== 'sun'));
     scene.add(this.belt, this.dots);
 
-    const sphere = new THREE.SphereGeometry(1, 128, 80), glow = glowTexture();
+    const sphere = small ? new THREE.SphereGeometry(1, 80, 48) : new THREE.SphereGeometry(1, 128, 80), glow = glowTexture();
     for (const b of this.bodies) {
       b.group = new THREE.Group();
       scene.add(b.group);
@@ -328,8 +329,8 @@ export class World {
   async tiny(name) {
     const img = new Image(); img.src = `data:image/webp;base64,${TINY[name]}`;
     await new Promise((ok, no) => { img.onload = ok; img.onerror = no; });
-    const t = new THREE.Texture(img); t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8; t.needsUpdate = true;
-    this.pics[name] = img; this.renderer.initTexture(t);
+    const t = new THREE.Texture(img); t.wrapS = THREE.RepeatWrapping; t.anisotropy = 4; t.needsUpdate = true;
+    this.pics[name] ??= img; this.renderer.initTexture(t);
     return t;
   }
 
@@ -340,14 +341,15 @@ export class World {
     let t;
     if (this.fast) {
       const r = await fetch(url); if (!r.ok) throw new Error(`${r.status} ${name}`);
-      const raw = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }, bm = await createImageBitmap(await r.blob(), { ...raw, imageOrientation: 'flipY' });
-      const { width: w, height: h } = bm, rows = Math.max(32, Math.floor(STRIP / w));
+      const raw = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }, half = this.small && /relief|night/.test(name) ? { resizeWidth: 1024, resizeHeight: 512, resizeQuality: 'medium' } : {};
+      const bm = await createImageBitmap(await r.blob(), { ...raw, ...half, imageOrientation: 'flipY' });
+      const { width: w, height: h } = bm, rows = Math.max(32, Math.floor((this.small ? STRIP / 2 : STRIP) / w));
       if (USED.has(name)) this.pics[name] = await createImageBitmap(bm, { imageOrientation: 'flipY', resizeWidth: 1024, resizeHeight: 512, resizeQuality: 'medium' });
       const parts = await Promise.all(Array.from({ length: Math.ceil(h / rows) }, (_, i) => createImageBitmap(bm, 0, i * rows, w, Math.min(rows, h - i * rows), raw)));
       bm.close();
       t = new THREE.DataTexture(null, w, h); t.source.dataReady = false; // пока только место в видеопамяти
       t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
-      t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8; t.needsUpdate = true;
+      t.wrapS = THREE.RepeatWrapping; t.anisotropy = this.small ? 2 : 8; t.needsUpdate = true;
       await new Promise((done) => this.jobs.push({ t, parts, rows, i: -1, done }));
     } else {
       t = await new THREE.TextureLoader().loadAsync(url); t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8;
@@ -380,20 +382,44 @@ export class World {
       if (id === 'earth') return Promise.all([put(u.map, 'earth-day'), put(u.clouds, 'clouds'), put(u.relief, 'earth-relief'), put(u.night, 'earth-night')]);
       return Promise.all([put(u.map, id), RELIEF.has(id) ? put(u.relief, `${id}-relief`) : null]);
     };
+    if (this.small) { this.asked = new Set(); this.recent = []; this.one = one; return (this.loaded = (async () => { for (const id of FIRST) await this.fetchOnce(id); })()); }
     const worker = async () => { while (this.queue.length) await one(this.queue.shift()); };
     return (this.loaded = Promise.all([worker(), worker(), worker()]));
   }
-  want(id) { const i = this.queue?.indexOf(id) ?? -1; if (i > 0) this.queue.unshift(...this.queue.splice(i, 1)); }
+  // Телефон: карта планеты грузится один раз, а самая давняя из лишних уступает место крошечной копии
+  async fetchOnce(id) {
+    const at = this.recent.indexOf(id); if (at >= 0) this.recent.push(...this.recent.splice(at, 1));
+    if (this.asked.has(id) || !this.queue.includes(id)) return;
+    this.asked.add(id); await this.one(id);
+    if (FIRST.includes(id)) return;
+    this.recent.push(id); if (this.recent.length <= KEEP) return;
+    const old = this.recent.shift(), u = this.byId[old].mesh.material.uniforms;
+    for (const [slot, name] of [[u.map, old], [u.relief, `${old}-relief`]]) if (slot && TINY[name]) { const t = await this.tiny(name), was = slot.value; slot.value = t; was.dispose(); }
+    this.asked.delete(old);
+  }
+  // Картинки планет для урока и плаката: в видеопамять они не попадают
+  pictures() {
+    if (!this.small) return this.loaded;
+    return (this.drawn ??= Promise.all([...USED].map(async (name) => {
+      try {
+        const img = new Image(); img.src = new URL(`../img/${BIG.has(`${name}.webp`) ? `${name}-2k` : name}.webp`, import.meta.url).href; await img.decode(); this.pics[name] = img;
+      } catch { /* останется маленькая копия */ }
+    })));
+  }
+  want(id) {
+    if (this.small) { if (this.asked) this.fetchOnce(id); return; }
+    const i = this.queue?.indexOf(id) ?? -1; if (i > 0) this.queue.unshift(...this.queue.splice(i, 1));
+  }
 
   buildSun(b, sphere) {
     b.mesh = new THREE.Mesh(sphere, new THREE.ShaderMaterial({
-      uniforms: { time: { value: 0 } },
+      uniforms: { time: { value: 0 } }, defines: { LITE: +!!this.small }, // на телефоне узор Солнца чуть проще
       vertexShader: 'varying vec3 vN,vP,vO; void main(){ vO=position; vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
       fragmentShader: SUN_FRAG,
     }));
     b.mesh.scale.setScalar(b.R);
     this.corona = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { time: { value: 0 } },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { time: { value: 0 } }, defines: { LITE: +!!this.small },
       vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
       fragmentShader: CORONA_FRAG,
     }));
@@ -426,7 +452,7 @@ export class World {
         vertexShader: 'varying vec3 vP; void main(){ vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
         fragmentShader: HALO_FRAG,
       }));
-      halo.scale.setScalar(b.R * 1.16);
+      halo.scale.setScalar(b.R * 1.16); b.halo = halo;
       b.group.add(halo);
     }
     if (b.ring) {
@@ -445,7 +471,7 @@ export class World {
             #endif
             gl_FragColor=vec4(c*c*1.35*side*(.03+.97*s),a); }`,
       }));
-      ring.scale.setScalar(b.ringR);
+      ring.scale.setScalar(b.ringR); b.ringMesh = ring;
       ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), b.P);
       b.group.add(ring);
     }
@@ -527,6 +553,7 @@ export class World {
     const at = this.dots.geometry.attributes;
     this.dots.bodies.forEach((b, i) => {
       const r = (b.R / cam.position.distanceTo(b.pos)) * px;
+      b.mesh.visible = r > 0.4; if (b.halo) b.halo.visible = b.mesh.visible; if (b.ringMesh) b.ringMesh.visible = b.mesh.visible; // меньше пикселя: хватит светящейся точки
       at.position.setXYZ(i, b.pos.x, b.pos.y, b.pos.z);
       at.glow.setX(i, (b.parent ? 0.35 : 1) * (1 - THREE.MathUtils.smoothstep(r, 0.8, 2.6)));
     });
