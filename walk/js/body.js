@@ -49,7 +49,7 @@ export const genomeSize = (P) => P.inputs * HIDDEN + (HIDDEN + 1) * P.joints.len
 
 export class Walker {
   constructor(design, P, genome, cond, limit = LIMIT) {
-    this.limit = limit;
+    this.limit = limit; this.t100 = 0; // t100: время на отметке 100 м
     this.design = design; this.P = P; this.w = genome; this.c = cond;
     const { N, joints } = P;
     this.x = new Float64Array(N); this.y = new Float64Array(N);
@@ -142,7 +142,7 @@ export class Walker {
     }
     if (!alive) return;
     this.step++; this.t = this.step / 60;
-    this.dist = this.cx() - this.x0;
+    this.dist = this.cx() - this.x0; if (!this.t100 && this.dist >= 100) this.t100 = this.t;
     if (this.dist > this.best + .15) { this.best = this.dist; this.bestT = this.t; }
     if (y[0] - ground(this.c, x[0]) < this.low) this.dead = 'fell';
     else if (this.t >= this.limit) this.dead = 'time'; else if (this.t - this.bestT > 3.5) this.dead = 'stuck';

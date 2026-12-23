@@ -3,13 +3,13 @@
 // каждого веса растёт там, где перемены помогают, и сжимается там, где мешают.
 import { Walker, plan, genomeSize } from './body.js';
 
-export const POP = 50, SHOW = 180; // на поле бегут до падения, но не дольше 3 минут
+export const POP = 50, GENS = 100, DUEL = 60, SHOW = 180; // на поле бегут до падения, но не дольше 3 минут
 const START = .35, Q = 32, CHUNK = 4;
 const snap = (v) => Math.max(-127, Math.min(127, Math.round(v * Q))) / Q; // вес помещается в 1 байт ссылки
 
 export function trial(design, P, w, cond, limit) {
   const k = new Walker(design, P, w, cond, limit); while (!k.dead) k.frame();
-  return [k.dist + (k.dead === 'fell' ? 0 : .3) + Math.min(k.t, 6) * .04, k.dist];
+  return [k.dist + (k.dead === 'fell' ? 0 : .3) + Math.min(k.t, 6) * .04, k.dist, k.t100];
 }
 
 // Пробные забеги идут на всех ядрах сразу. Если это недоступно, считаем сами понемногу.
@@ -58,6 +58,12 @@ export class Evolution {
 
   // Сколько этот бегун пройдёт на поле, где нет двадцати секунд
   async far(w, cond) { return (await (pool ??= new Pool()).run(this.design, this.P, cond, [w], SHOW))[0][1]; }
+
+  // Кого выставить на 100 метров: из первых ста поколений тот, кто добежит быстрее, а если никто, то дальше всех
+  async pick(cond) {
+    const list = [...new Set(this.champs.slice(0, GENS).map((c) => c.w))], R = await (pool ??= new Pool()).run(this.design, this.P, cond, list, DUEL);
+    return list[R.map(([, d, s], i) => [s ? 1000 - s : d, i]).sort((a, b) => b[0] - a[0])[0][1]];
+  }
 
   // Одно поколение. Вернёт лучшего или null, если за это время сменилась трасса
   async step() {

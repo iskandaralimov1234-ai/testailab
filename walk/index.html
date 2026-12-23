@@ -42,7 +42,7 @@
     <figure class="brain"><canvas id="brain"></canvas><figcaption><span data-t="senses"></span><span data-t="brain"></span><span data-t="muscles"></span></figcaption></figure>
   </div>
   <div class="row acts">
-    <button id="race"></button><button id="build" data-t="build"></button><button id="share" data-t="share"></button><button id="how" class="quiet" data-t="how"></button>
+    <button id="race"></button><button id="build" data-t="build"></button><button id="share"></button><button id="how" class="quiet" data-t="how"></button>
   </div>
 </section>
 
@@ -57,9 +57,13 @@
   <div class="foot"><label><span data-t="name"></span><input id="name" maxlength="16" autocomplete="off"></label><button id="bGo" class="main" data-t="go"></button><button id="bNo" class="quiet" data-t="cancel"></button></div>
 </dialog>
 <dialog id="dShare" aria-labelledby="sT">
-  <h2 id="sT"></h2><p data-t="shText"></p>
+  <h2 id="sT"></h2><p id="sP"></p>
   <input id="link" readonly>
   <div class="foot"><button id="copy" class="main"></button><button id="send" data-t="send"></button><button class="quiet" data-close data-t="close"></button></div>
+</dialog>
+<dialog id="dDuel" aria-labelledby="duT">
+  <h2 id="duT"></h2><ul id="duP"></ul>
+  <div class="foot"><button id="duSend" class="main"></button><button id="duRe"></button><button id="duAgain"></button><button class="quiet" data-close data-t="close"></button></div>
 </dialog>
 <dialog id="dHow" aria-labelledby="hT">
   <h2 id="hT" data-t="how"></h2><div id="howText"></div>
