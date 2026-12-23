@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Солнечная система: полёт сквозь время</title>
+<meta name="description" content="3D-игра в браузере: летайте между планетами, крутите время и изучите все 17 тел Солнечной системы.">
+<meta property="og:title" content="Солнечная система: полёт сквозь время">
+<meta property="og:description" content="Летайте между планетами и крутите время. Прямо в браузере.">
+<meta property="og:image" content="img/preview.jpg">
+<meta name="theme-color" content="#07080c">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='8' fill='%23ffb454'/%3E%3Cellipse cx='16' cy='16' rx='15' ry='5' fill='none' stroke='%23f2ead9' stroke-width='1.6' transform='rotate(-24 16 16)'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"../assets/vendor/three/three.module.js","three/addons/":"../assets/vendor/three/"}}</script>
+</head>
+<body data-mode="intro">
+<canvas id="view" aria-label="Трёхмерная модель Солнечной системы"></canvas>
+<div id="labels"></div>
+
+<section id="intro">
+  <h1>Солнечная<br>система</h1>
+  <p>Летайте между планетами, крутите время вперёд и назад. Планеты стоят там, где они находятся прямо сейчас.</p>
+  <div class="load"><div class="track"><div id="loadFill"></div></div><span id="loadText" role="status">Загружаем</span></div>
+  <div class="start">
+    <button id="goFly" class="main">Сесть в корабль</button>
+    <button id="goMap" class="plain">Посмотреть со стороны</button>
+  </div>
+</section>
+
+<aside id="side" class="ui">
+  <button id="listBtn"><span>Маршрут</span><b id="count"></b></button>
+  <div class="track"><div id="bar"></div></div>
+  <div id="list"></div>
+</aside>
+
+<nav id="top" class="ui">
+  <button id="mode">Обзор</button>
+  <button id="all">Вся система</button>
+  <button id="sound">Звук</button>
+  <button id="helpBtn">Помощь</button>
+</nav>
+
+<article id="card" class="ui" hidden>
+  <button id="cClose" aria-label="Закрыть карточку">×</button>
+  <p id="cType"></p>
+  <h2 id="cName"></h2>
+  <p id="cText"></p>
+  <dl id="cFacts"></dl>
+  <dl id="cLive"></dl>
+</article>
+
+<div id="mid" class="ui">
+  <div id="status" role="status"></div>
+  <div id="scan" hidden><span id="scanName"></span><div class="track"><div id="scanFill"></div></div></div>
+</div>
+<div id="toast" class="ui" role="status"></div>
+
+<footer id="clockbar" class="ui">
+  <div class="when"><strong id="date"></strong><span id="clock"></span></div>
+  <div class="dial">
+    <button id="slower" aria-label="Время медленнее или назад">−</button>
+    <button id="play" aria-label="Пауза"><i></i></button>
+    <button id="faster" aria-label="Время быстрее">+</button>
+    <input id="time" type="range" step="1" value="1" aria-label="Скорость времени">
+  </div>
+  <div class="what"><span id="rate"></span>
+    <select id="events" aria-label="Перейти к дате"><option value="">Перейти к дате</option></select></div>
+</footer>
+
+<div id="pads" class="ui">
+  <button id="bBack">Назад</button>
+  <button id="bBoost">Форсаж</button>
+  <button id="bGo">Газ</button>
+</div>
+
+<dialog id="help">
+  <h2>Управление</h2>
+  <dl class="keys">
+    <div><dt>Мышь</dt><dd>поворот корабля, в обзоре — вращение с зажатой кнопкой</dd></div>
+    <div><dt>W, S</dt><dd>вперёд и назад</dd></div>
+    <div><dt>A, D, стрелки</dt><dd>поворот</dd></div>
+    <div><dt>Q, E</dt><dd>крен</dd></div>
+    <div><dt>Shift</dt><dd>форсаж</dd></div>
+    <div><dt>Пробел</dt><dd>пауза времени</dd></div>
+    <div><dt>Б, Ю</dt><dd>время медленнее и быстрее</dd></div>
+    <div><dt>M</dt><dd>полёт или обзор</dd></div>
+    <div><dt>H</dt><dd>спрятать интерфейс для скриншота</dd></div>
+    <div><dt>N</dt><dd>звук</dd></div>
+  </dl>
+  <p>Подлетите к телу и побудьте рядом несколько секунд, чтобы изучить его. Клик по названию включает автопилот.</p>
+  <p class="fine">Положения планет, их наклон и вращение рассчитаны по данным JPL и МАС. Размеры и расстояния сжаты: в настоящем масштабе планеты были бы невидимыми точками. Орбиты спутников и кометы упрощены. Земля показана по снимкам NASA, остальные поверхности нарисованы алгоритмом.</p>
+  <form method="dialog"><button class="main">Понятно</button><button type="button" id="reset" class="plain">Сбросить прогресс</button></form>
+</dialog>
+
+<dialog id="win">
+  <h2>Вся система изучена</h2>
+  <p>Вы побывали у Солнца, восьми планет, Плутона, шести спутников и кометы Галлея. «Вояджеру-2» понадобилось двенадцать лет, чтобы долететь только до Нептуна.</p>
+  <form method="dialog"><button class="main">Лететь дальше</button></form>
+</dialog>
+
+<noscript>Для игры нужен включённый JavaScript.</noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

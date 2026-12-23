@@ -1,0 +1,560 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RATES, EVENTS } from './data.js';
+import { AU_KM, daysFromMs } from './astro.js';
+import { World } from './world.js';
+import { createShip } from './ship.js';
+import { Sound } from './audio.js';
+
+const $ = (id) => document.getElementById(id);
+const { clamp, smoothstep, lerp } = THREE.MathUtils;
+const touch = matchMedia('(pointer: coarse)').matches;
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const T_MIN = Date.UTC(1800, 0, 1), T_MAX = Date.UTC(2100, 0, 1);
+
+// ---------- Рендер ----------
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, powerPreference: 'high-performance' });
+} catch (e) {
+  $('loadText').textContent = 'Браузер не смог включить 3D-графику (WebGL 2). Включите аппаратное ускорение или откройте сайт в другом браузере.';
+  throw e;
+}
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(50, 1, 0.02, 4000);
+scene.add(camera);
+// Стартовая чёткость: не больше 2,3 млн пикселей, чтобы встроенная графика справлялась
+let dpr = Math.min(devicePixelRatio, 2, Math.max(1, Math.sqrt(2.3e6 / (innerWidth * innerHeight))));
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.42, 0.7, 1.0);
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+let W = 1, H = 1;
+function resize() {
+  W = innerWidth; H = innerHeight;
+  renderer.setPixelRatio(dpr); renderer.setSize(W, H, false);
+  composer.setPixelRatio(dpr); composer.setSize(W, H);
+  camera.aspect = W / H;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+
+// ---------- Состояние ----------
+const world = new World(scene);
+const ship = createShip();
+scene.add(ship.group);
+camera.add(ship.streaks);
+const fill = new THREE.PointLight('#cfdcff', 0.5, 2.5, 1); // мягкая подсветка корабля со стороны камеры
+fill.position.set(0.3, 0.5, 0); camera.add(fill);
+const sound = new Sound();
+
+const S = {
+  mode: 'intro', // intro | fly | map
+  ms: Date.now(), rate: 1, lastRate: 1, snap: true,
+  pos: new THREE.Vector3(), q: new THREE.Quaternion(), vel: 0, yaw: 0, pitch: 0, roll: 0, bank: 0, boost: 0,
+  auto: null, focus: 'earth', scan: null, scanT: 0,
+  map: { yaw: 0.6, pitch: 0.12, dist: 4.4, tDist: 4.4, tYaw: 0.6, tPitch: 0.12, at: new THREE.Vector3(), blend: 1, from: new THREE.Vector3() },
+};
+let found;
+try { found = new Set(JSON.parse(localStorage.getItem('solar.found') || '[]').filter((id) => world.byId[id])); } catch { found = new Set(); }
+
+const keys = new Set();
+const pointer = { x: 0, y: 0, active: false };
+const stick = { x: 0, y: 0 };
+const hold = { go: false, boost: false, back: false };
+
+// ---------- Интерфейс ----------
+const labels = {}, rows = {};
+for (const b of world.bodies) {
+  const l = document.createElement('button');
+  l.className = 'label'; l.tabIndex = -1; l.style.setProperty('--c', b.color);
+  l.innerHTML = `<i></i><span>${b.name}</span><small></small>`;
+  l.onclick = () => choose(b.id);
+  $('labels').append(l);
+  labels[b.id] = { el: l, note: l.querySelector('small') };
+
+  const r = document.createElement('button');
+  r.className = b.parent ? 'row moon' : 'row'; r.style.setProperty('--c', b.color);
+  r.innerHTML = `<i></i><span>${b.name}</span><em aria-label="изучено"></em>`;
+  r.onclick = () => { choose(b.id); if (innerWidth < 760) document.body.classList.remove('list-open'); };
+  $('list').append(r);
+  rows[b.id] = r;
+}
+$('time').max = RATES.length - 1; $('time').min = -(RATES.length - 1);
+for (const [i, e] of EVENTS.entries()) $('events').append(new Option(e.name, i));
+
+function refreshList() {
+  for (const b of world.bodies) {
+    rows[b.id].classList.toggle('found', found.has(b.id));
+    rows[b.id].classList.toggle('on', S.focus === b.id);
+    rows[b.id].querySelector('em').textContent = found.has(b.id) ? '✓' : '';
+  }
+  $('count').textContent = `${found.size} из ${world.bodies.length}`;
+  $('bar').style.width = `${(found.size / world.bodies.length) * 100}%`;
+}
+
+const nf = (x, d = 0) => x.toLocaleString('ru-RU', { maximumFractionDigits: d, minimumFractionDigits: d });
+function distText(au) {
+  const km = au * AU_KM;
+  return km >= 1e9 ? `${nf(km / 1e9, 2)} млрд км` : `${nf(km / 1e6, 1)} млн км`;
+}
+function lightText(au) {
+  const s = (au * AU_KM) / 299792.458;
+  return s < 3600 ? `${nf(Math.floor(s / 60))} мин ${nf(s % 60)} с` : `${nf(Math.floor(s / 3600))} ч ${nf(Math.floor((s % 3600) / 60))} мин`;
+}
+
+function showCard(id) {
+  const b = world.byId[id];
+  $('card').style.setProperty('--c', b.color);
+  $('cType').textContent = b.type; $('cName').textContent = b.name; $('cText').textContent = b.text;
+  $('cFacts').innerHTML = Object.entries(b.facts).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+  $('card').hidden = false;
+  liveCard();
+}
+function liveCard() {
+  const b = world.byId[S.focus], e = world.byId.earth;
+  if ($('card').hidden) return;
+  const rs = Math.hypot(...b.au), re = Math.hypot(b.au[0] - e.au[0], b.au[1] - e.au[1], b.au[2] - e.au[2]);
+  const out = [];
+  if (b.id !== 'sun') out.push(['Сейчас до Солнца', distText(rs)], ['Свет от Солнца идёт', lightText(rs)]);
+  if (b.id !== 'earth' && b.id !== 'moon') out.push(['Сейчас до Земли', distText(re)]);
+  $('cLive').innerHTML = out.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+}
+
+let toastTimer;
+function toast(title, text, ms = 5200) {
+  $('toast').innerHTML = '<b></b><span></span>';
+  $('toast').firstChild.textContent = title; $('toast').lastChild.textContent = text;
+  $('toast').classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), ms);
+}
+
+// ---------- Время ----------
+function setRate(i) {
+  const n = RATES.length - 1;
+  S.rate = clamp(i, -n, n);
+  if (S.rate) S.lastRate = S.rate;
+  const r = RATES[Math.abs(S.rate)];
+  $('time').value = S.rate;
+  $('rate').textContent = S.rate < 0 ? `Назад: ${r.name.toLowerCase()}` : r.name;
+  $('time').setAttribute('aria-valuetext', $('rate').textContent);
+  $('play').setAttribute('aria-label', S.rate ? 'Поставить время на паузу' : 'Запустить время');
+  $('play').classList.toggle('paused', !S.rate);
+}
+$('time').oninput = (e) => setRate(+e.target.value);
+$('play').onclick = () => { setRate(S.rate ? 0 : S.lastRate); sound.click(); };
+$('slower').onclick = () => { setRate(S.rate - 1); sound.click(); };
+$('faster').onclick = () => { setRate(S.rate + 1); sound.click(); };
+$('events').onchange = (e) => {
+  const ev = EVENTS[+e.target.value];
+  e.target.selectedIndex = 0; e.target.blur();
+  if (!ev) return;
+  S.ms = ev.t ?? Date.now(); S.snap = true;
+  setRate(ev.body === 'halley' ? 5 : 1);
+  if (ev.note) toast(ev.name, ev.note, 7000);
+  if (ev.body) { stepWorld(0); choose(ev.body); }
+};
+
+// ---------- Режимы ----------
+function setMode(m) {
+  S.mode = m;
+  document.body.dataset.mode = m;
+  $('mode').textContent = m === 'fly' ? 'Обзор' : 'Полёт';
+  ship.group.visible = m === 'fly';
+  camera.clearViewOffset();
+  keys.clear(); pointer.active = false; hold.go = hold.boost = hold.back = false;
+}
+function choose(id) {
+  S.focus = id;
+  sound.click();
+  if (S.mode === 'fly') flyTo(id); else lookAt(id);
+  showCard(id); refreshList();
+}
+function lookAt(id) {
+  const b = world.byId[id], m = S.map;
+  m.from.copy(m.at); m.blend = 0;
+  m.tDist = b.R * (b.view ? b.view * 1.05 : 3.9);
+  // Камера встаёт с освещённой стороны
+  if (id !== 'sun') m.tYaw = Math.atan2(-b.pos.x, -b.pos.z) + 0.75;
+  m.tYaw = m.yaw + (((m.tYaw - m.yaw) % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2) - Math.PI;
+  m.tPitch = 0.22;
+}
+function overview() {
+  S.focus = 'sun'; $('card').hidden = true; refreshList();
+  const m = S.map; m.from.copy(m.at); m.blend = 0; m.tDist = 300 * Math.max(1, 1.25 / camera.aspect); m.tPitch = 0.62;
+}
+function toggleMode() {
+  sound.click();
+  if (S.mode === 'fly') {
+    S.auto = null;
+    const m = S.map, f = world.byId[S.focus];
+    const v = camera.position.clone().sub(f.pos);
+    m.at.copy(f.pos); m.dist = v.length(); m.yaw = m.tYaw = Math.atan2(v.x, v.z); m.pitch = m.tPitch = Math.asin(clamp(v.y / m.dist, -1, 1));
+    setMode('map'); overview();
+  } else { setMode('fly'); if (S.focus) flyTo(S.focus); }
+}
+
+// Точка прибытия: рядом с телом, с освещённой стороны
+const UP = new THREE.Vector3(0, 1, 0);
+function arrival(b, out) {
+  const k = b.R * (b.view || 3.3) + 0.5;
+  if (b.id === 'sun') return out.copy(S.auto?.from ?? S.pos).setY(0).normalize().multiplyScalar(b.R * 3.4).setY(5);
+  out.copy(b.pos).negate().normalize().applyAxisAngle(UP, b.comet ? 1.45 : 0.85);
+  out.y += 0.28;
+  return out.normalize().multiplyScalar(k).add(b.pos);
+}
+function flyTo(id) {
+  const b = world.byId[id], to = arrival(b, new THREE.Vector3()), d = to.distanceTo(S.pos);
+  if (Math.abs(S.rate) > 5) setRate(5 * Math.sign(S.rate));
+  // Дуга в обход Солнца, если прямая проходит слишком близко
+  const ab = to.clone().sub(S.pos), t = clamp(-S.pos.dot(ab) / Math.max(ab.lengthSq(), 1e-6), 0, 1);
+  const miss = S.pos.clone().addScaledVector(ab, t).length();
+  S.auto = { id, from: S.pos.clone(), q0: S.q.clone(), t: 0, T: clamp(2.6 + Math.sqrt(d) * 0.34, 2.6, 8.5), lift: id === 'sun' ? 0 : Math.max(0, 34 - miss) * 2, dist: d, last: S.pos.clone() };
+}
+
+// ---------- Ввод ----------
+const block = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
+addEventListener('keydown', (e) => {
+  if (S.mode === 'intro' || e.ctrlKey || e.metaKey || e.altKey) return;
+  const el = document.activeElement;
+  const inField = el && /INPUT|SELECT/.test(el.tagName);
+  if (inField && /^(Arrow|Space|Enter)/.test(e.code)) return;
+  if (e.code === 'Space' && el?.tagName === 'BUTTON' && el.matches(':focus-visible')) return;
+  if (block.has(e.code)) e.preventDefault();
+  if (!e.repeat) {
+    if (e.code === 'Space') $('play').click();
+    if (e.code === 'Comma') setRate(S.rate - 1);
+    if (e.code === 'Period') setRate(S.rate + 1);
+    if (e.code === 'KeyM') toggleMode();
+    if (e.code === 'KeyH') document.body.classList.toggle('clean');
+    if (e.code === 'KeyN') $('sound').click();
+    if (e.code === 'Escape') { document.body.classList.remove('clean'); if ($('help').open) $('help').close(); else $('card').hidden = true; }
+  }
+  keys.add(e.code);
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('blur', () => { keys.clear(); pointer.active = false; });
+
+const canvas = $('view');
+const drag = new Map();
+let pinch = 0, moved = 0;
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  document.activeElement?.blur?.();
+  drag.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); moved = 0; pinch = 0;
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'mouse') { pointer.x = e.clientX; pointer.y = e.clientY; pointer.active = true; }
+  const p = drag.get(e.pointerId);
+  if (!p) return;
+  const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  p.x = e.clientX; p.y = e.clientY; moved += Math.abs(dx) + Math.abs(dy);
+  if (S.mode === 'fly') {
+    if (e.pointerType !== 'mouse') { stick.x = clamp((p.x - p.x0) / 90, -1, 1); stick.y = clamp((p.y - p.y0) / 90, -1, 1); }
+    return;
+  }
+  if (S.mode !== 'map') return;
+  if (drag.size === 2) {
+    const [a, b] = [...drag.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (pinch) zoom(pinch / d);
+    pinch = d;
+  } else { S.map.tYaw -= dx * 0.005; S.map.tPitch = clamp(S.map.tPitch + dy * 0.005, -1.5, 1.5); }
+});
+const release = (e) => {
+  if (!drag.delete(e.pointerId)) return;
+  stick.x = stick.y = 0; pinch = 0;
+  if (e.type === 'pointerup' && moved < 6 && S.mode !== 'intro') pick(e.clientX, e.clientY);
+};
+canvas.addEventListener('pointerup', release);
+canvas.addEventListener('pointercancel', release);
+canvas.addEventListener('pointerleave', () => { pointer.active = false; });
+canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (S.mode === 'map') zoom(Math.exp(clamp(e.deltaY, -240, 240) * 0.0012)); }, { passive: false });
+function zoom(k) { S.map.tDist = clamp(S.map.tDist * k, world.byId[S.focus].R * 1.35, 1100); }
+
+function pick(x, y) {
+  let best = null, bd = 1e9;
+  for (const b of world.bodies) {
+    if (!b.scr || b.scr.z < 0) continue;
+    const d = Math.hypot(b.scr.x - x, b.scr.y - y);
+    if (d < Math.max(16, b.scr.r) && b.scr.z < bd) { bd = b.scr.z; best = b; }
+  }
+  if (best) choose(best.id);
+}
+
+for (const [id, k] of [['bGo', 'go'], ['bBoost', 'boost'], ['bBack', 'back']]) {
+  const el = $(id), set = (v) => (e) => { e.preventDefault(); hold[k] = v; el.classList.toggle('on', v); };
+  el.addEventListener('pointerdown', set(true));
+  for (const t of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(t, set(false));
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+$('mode').onclick = toggleMode;
+$('all').onclick = () => { if (S.mode === 'fly') toggleMode(); else overview(); };
+$('sound').onclick = () => { const on = sound.toggle(); $('sound').setAttribute('aria-pressed', on); $('sound').textContent = on ? 'Звук вкл.' : 'Звук выкл.'; };
+$('sound').textContent = sound.on ? 'Звук вкл.' : 'Звук выкл.'; $('sound').setAttribute('aria-pressed', sound.on);
+$('helpBtn').onclick = () => $('help').showModal();
+$('cClose').onclick = () => { $('card').hidden = true; };
+$('listBtn').onclick = () => document.body.classList.toggle('list-open');
+$('reset').onclick = () => { found.clear(); localStorage.removeItem('solar.found'); refreshList(); $('help').close(); toast('Начинаем заново', 'Все тела снова ждут исследователя.'); };
+
+function begin(mode) {
+  sound.start();
+  $('intro').classList.add('gone');
+  setTimeout(() => { $('intro').hidden = true; }, 900);
+  const e = world.byId.earth;
+  if (mode === 'fly') {
+    S.pos.copy(camera.position);
+    S.q.copy(camera.quaternion);
+    setMode('fly'); S.focus = 'earth';
+    flyTo('earth');
+    toast('Вы у Земли', touch ? 'Ведите пальцем, чтобы повернуть, и держите «Газ». Или выберите цель в списке.' : 'Мышь поворачивает, W — вперёд. Или выберите цель в списке, и корабль долетит сам.', 8000);
+  } else { S.map.at.copy(e.pos); setMode('map'); overview(); }
+  refreshList();
+}
+$('goFly').onclick = () => begin('fly');
+$('goMap').onclick = () => begin('map');
+
+// ---------- Кадр ----------
+const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), q1 = new THREE.Quaternion(), m1 = new THREE.Matrix4(), eul = new THREE.Euler();
+const FWD = new THREE.Vector3(0, 0, -1);
+
+function stepWorld(dt) {
+  const r = Math.sign(S.rate) * RATES[Math.abs(S.rate)].s;
+  let ms = S.ms + r * dt * 1000;
+  if (ms < T_MIN || ms > T_MAX) { ms = clamp(ms, T_MIN, T_MAX); setRate(0); toast('Край шкалы времени', 'Орбиты здесь рассчитаны с 1800 по 2100 год.'); }
+  S.ms = ms;
+  world.update(daysFromMs(ms), r / 86400, dt, S.snap);
+  const jumped = S.snap; S.snap = false;
+  return jumped;
+}
+
+// Тело, рядом с которым мы находимся. range(b) — радиус окрестности.
+// Важнее выбранная цель, затем самое маленькое тело: иначе Юпитер всегда заслонит Ио.
+function nearby(range, skipFound) {
+  let best = null;
+  for (const b of world.bodies) {
+    if (S.pos.distanceTo(b.pos) > range(b) || (skipFound && found.has(b.id))) continue;
+    if (b.id === S.focus) return b;
+    if (!best || b.R < best.R) best = b;
+  }
+  return best;
+}
+const zoneOf = (b) => (b.id === 'sun' ? 0 : Math.max(b.R * 4 + 2, b.R * ((b.view || 0) + 2) + 1));
+
+function stepFly(dt, jumped) {
+  // Рядом с телом корабль движется вместе с ним
+  if (!S.auto) {
+    // delta уже применена к телам, поэтому окрестность считаем по прежнему положению
+    for (const b of world.bodies) b.pos.sub(b.delta);
+    const lock = nearby(zoneOf) || nearby((b) => zoneOf(b) * 2.4);
+    const w = lock ? 1 - smoothstep(S.pos.distanceTo(lock.pos), zoneOf(lock), zoneOf(lock) * 2.4) : 0;
+    for (const b of world.bodies) b.pos.add(b.delta);
+    if (lock) S.pos.addScaledVector(lock.delta, jumped && w > 0 ? 1 : w);
+  }
+
+  const on = (...c) => c.some((k) => keys.has(k));
+  const go = on('KeyW') || hold.go, back = on('KeyS') || hold.back, boost = on('ShiftLeft', 'ShiftRight') || hold.boost;
+  let yaw = 0, pitch = 0, roll = 0;
+  if (on('KeyA', 'ArrowLeft')) yaw += 1;
+  if (on('KeyD', 'ArrowRight')) yaw -= 1;
+  if (on('ArrowUp')) pitch += 1;
+  if (on('ArrowDown')) pitch -= 1;
+  if (on('KeyQ')) roll += 1;
+  if (on('KeyE')) roll -= 1;
+  const manual = go || back || yaw || pitch || roll || stick.x || stick.y;
+  if (S.auto && manual && S.auto.t > 0.25) S.auto = null;
+
+  let power = 0, warp = 0;
+  if (S.auto) {
+    const a = S.auto, b = world.byId[a.id];
+    a.t += dt;
+    const t = clamp(a.t / a.T, 0, 1), e = t * t * t * (t * (t * 6 - 15) + 10);
+    arrival(b, v1);
+    a.last.copy(S.pos);
+    S.pos.lerpVectors(a.from, v1, e);
+    S.pos.y += Math.sin(Math.PI * e) * a.lift;
+    v2.subVectors(S.pos, a.last);
+    if (a.t < dt * 2 || v2.lengthSq() < 1e-8) v2.subVectors(v1, a.from);
+    const turn = smoothstep(t, 0.52, 0.94);
+    v2.normalize(); v3.subVectors(b.pos, S.pos).normalize();
+    v2.lerp(v3, turn);
+    if (v2.lengthSq() > 1e-6) { m1.lookAt(v3.set(0, 0, 0), v2, UP); q1.setFromRotationMatrix(m1); S.q.slerp(q1, 1 - Math.exp(-dt * lerp(2.2, 7, t))); }
+    const speed = Math.sin(Math.PI * t);
+    power = 0.35 + speed * 0.65; warp = clamp((a.dist - 12) / 60, 0, 1) * speed * speed;
+    S.vel = 0; S.yaw = S.pitch = S.roll = 0;
+    if (t >= 1) { S.auto = null; }
+  } else {
+    if (pointer.active && !touch) {
+      const k = Math.min(W, H) * 0.42, x = (pointer.x - W / 2) / k, y = (pointer.y - H / 2) / k;
+      const f = (u) => { const s = Math.max(0, Math.abs(u) - 0.09); return -Math.sign(u) * clamp(s * s * 1.1 + s * 0.35, 0, 1); };
+      yaw += f(x); pitch += f(y);
+    }
+    yaw -= stick.x; pitch -= stick.y;
+    const ease = 1 - Math.exp(-dt * 4.5);
+    S.yaw += (clamp(yaw, -1, 1) - S.yaw) * ease; S.pitch += (clamp(pitch, -1, 1) - S.pitch) * ease; S.roll += (roll - S.roll) * ease;
+    S.q.multiply(q1.setFromEuler(eul.set(S.pitch * dt * 1.15, S.yaw * dt * 1.25, S.roll * dt * 1.6))).normalize();
+
+    // Чем ближе к поверхности, тем медленнее: можно и лететь далеко, и маневрировать рядом
+    const free = Math.max(0, Math.min(...world.bodies.map((b) => S.pos.distanceTo(b.pos) - b.R)));
+    const top = clamp(free * 0.75, 0.55, 34) * (boost ? 2.8 : 1);
+    const want = go ? top : back ? -top * 0.4 : 0;
+    S.vel += (want - S.vel) * (1 - Math.exp(-dt * (Math.abs(want) < Math.abs(S.vel) ? 2.6 : 1.5)));
+    S.pos.addScaledVector(v1.copy(FWD).applyQuaternion(S.q), S.vel * dt);
+    power = go ? (boost ? 1 : 0.6) : clamp(Math.abs(S.vel) / 30, 0, 0.25);
+    warp = clamp((Math.abs(S.vel) - 16) / 60, 0, 1);
+    if (S.pos.length() > 620) { S.pos.setLength(620); }
+  }
+  let hot = false;
+  for (const b of world.bodies) {
+    const min = b.R * (b.id === 'sun' ? 1.35 : 1.06) + 0.16;
+    v1.subVectors(S.pos, b.pos);
+    if (v1.length() < min) { S.pos.copy(b.pos).add(v1.setLength(min)); if (!S.auto) S.vel *= 0.9; }
+    if (b.id === 'sun' && v1.length() < b.R * 1.9) hot = true;
+  }
+  document.body.classList.toggle('hot', hot);
+
+  S.bank += ((S.auto ? 0 : S.yaw * 0.6) - S.bank) * (1 - Math.exp(-dt * 4));
+  ship.group.position.copy(S.pos);
+  ship.group.quaternion.copy(S.q).multiply(q1.setFromEuler(eul.set(S.pitch * 0.18, S.yaw * 0.12, S.bank)));
+  const back3 = 0.52 + power * 0.09;
+  camera.quaternion.slerp(S.q, S.camSnap ? 1 : 1 - Math.exp(-dt * 7)); S.camSnap = false;
+  camera.position.copy(S.pos).add(v1.set(0, 0.13, back3).applyQuaternion(camera.quaternion));
+  if (hot && !calm) camera.position.add(v1.set(Math.random() - 0.5, Math.random() - 0.5, 0).multiplyScalar(0.006));
+  S.boost += (warp - S.boost) * (1 - Math.exp(-dt * 3));
+  camera.fov = (camera.aspect < 0.8 ? 66 : 54) + (calm ? 0 : S.boost * 24);
+  camera.updateProjectionMatrix();
+  ship.update(world.time, dt, power, calm ? 0 : warp);
+  sound.power(power);
+  scan(dt);
+}
+
+function scan(dt) {
+  let b = null, held = false; // held: выбранная цель ещё рядом, сосед не должен её перехватить
+  if (!S.auto || S.auto.t / S.auto.T > 0.85) {
+    const range = (o) => o.R * ((o.view || 3.3) + 1.2) + 1;
+    b = nearby(range, true) || nearby(range, false);
+    held = S.pos.distanceTo(world.byId[S.focus].pos) <= range(world.byId[S.focus]);
+  }
+  if (b && b.id !== S.near) { S.near = b.id; if (S.focus !== b.id && !S.auto && !held) { S.focus = b.id; showCard(b.id); refreshList(); } }
+  if (!b) S.near = null;
+  const active = b && !found.has(b.id);
+  if (!active || S.scan !== b.id) { S.scan = active ? b.id : null; S.scanT = 0; }
+  $('scan').hidden = !active;
+  if (!active) return;
+  S.scanT += dt / 3.2;
+  $('scanName').textContent = `Изучаем: ${b.name}`;
+  $('scanFill').style.transform = `scaleX(${Math.min(1, S.scanT)})`;
+  if (S.scanT < 1) return;
+  found.add(b.id);
+  localStorage.setItem('solar.found', JSON.stringify([...found]));
+  sound.discover(); refreshList();
+  if (!held) S.focus = b.id;
+  if (S.focus === b.id) showCard(b.id);
+  refreshList();
+  if (found.size === world.bodies.length) $('win').showModal();
+  else toast(`Изучено: ${b.name}`, `Осталось тел: ${world.bodies.length - found.size}`);
+}
+
+function stepMap(dt) {
+  const m = S.map, b = world.byId[S.focus], intro = S.mode === 'intro';
+  if (intro) {
+    m.at.copy(b.pos);
+    if (!calm) m.tYaw += dt * 0.025;
+    m.yaw = m.tYaw; m.pitch = m.tPitch; m.dist = m.tDist = (W < 760 ? 6 : 4.5) * b.R;
+    if (W >= 760) camera.setViewOffset(W, H, -W * 0.2, 0, W, H); else camera.setViewOffset(W, H, 0, H * 0.2, W, H);
+  } else {
+    if (keys.has('ArrowLeft') || keys.has('KeyA')) m.tYaw -= dt * 1.2;
+    if (keys.has('ArrowRight') || keys.has('KeyD')) m.tYaw += dt * 1.2;
+    if (keys.has('ArrowUp')) m.tPitch = Math.min(1.5, m.tPitch + dt);
+    if (keys.has('ArrowDown')) m.tPitch = Math.max(-1.5, m.tPitch - dt);
+    if (keys.has('KeyW')) zoom(Math.exp(-dt * 1.4));
+    if (keys.has('KeyS')) zoom(Math.exp(dt * 1.4));
+    m.blend = Math.min(1, m.blend + dt / 1.5);
+    const e = m.blend * m.blend * (3 - 2 * m.blend), k = 1 - Math.exp(-dt * 4);
+    m.at.lerpVectors(m.from, b.pos, e);
+    m.yaw += (m.tYaw - m.yaw) * k; m.pitch += (m.tPitch - m.pitch) * k; m.dist *= Math.exp(Math.log(m.tDist / m.dist) * (1 - Math.exp(-dt * 3)));
+  }
+  camera.position.set(Math.sin(m.yaw) * Math.cos(m.pitch), Math.sin(m.pitch), Math.cos(m.yaw) * Math.cos(m.pitch)).multiplyScalar(m.dist).add(m.at);
+  // Не проваливаемся внутрь тел во время перелёта камеры
+  for (const o of world.bodies) { v1.subVectors(camera.position, o.pos); const min = o.R * 1.2; if (v1.length() < min) camera.position.copy(o.pos).add(v1.setLength(min)); }
+  camera.up.set(0, 1, 0); camera.lookAt(m.at);
+  camera.fov = camera.aspect < 0.8 ? 62 : 46; camera.updateProjectionMatrix();
+  ship.update(world.time, dt, 0, 0);
+  sound.power(0);
+}
+
+function placeLabels() {
+  camera.updateMatrixWorld();
+  const f = H / 2 / Math.tan((camera.fov * Math.PI) / 360), taken = [];
+  const items = [];
+  for (const b of world.bodies) {
+    v1.copy(b.pos).applyMatrix4(camera.matrixWorldInverse);
+    const z = -v1.z, dist = v1.length();
+    v2.copy(b.pos).project(camera);
+    b.scr = { x: (v2.x * 0.5 + 0.5) * W, y: (-v2.y * 0.5 + 0.5) * H, z: z > 0 ? dist : -1, r: (b.R / Math.max(z, 0.01)) * f };
+    items.push(b);
+  }
+  items.sort((a, b) => (b.id === S.focus) - (a.id === S.focus) || !!a.parent - !!b.parent || a.scr.z - b.scr.z);
+  for (const b of items) {
+    const s = b.scr, L = labels[b.id];
+    let show = S.mode !== 'intro' && s.z > 0 && s.x > -40 && s.x < W + 40 && s.y > 0 && s.y < H && s.r < H * 0.3;
+    if (show && b.parent) show = s.z < 70 && world.byId[b.parent].scr.r > 6;
+    if (show) for (const o of world.bodies) { // спрятано за другим телом
+      if (o !== b && o.scr.z > 0 && o.scr.z < s.z && Math.hypot(o.scr.x - s.x, o.scr.y - s.y) < o.scr.r) { show = false; break; }
+    }
+    if (show && taken.some((t) => Math.abs(t.x - s.x) < 92 && Math.abs(t.y - s.y - 0) < 20)) show = false;
+    if (show) taken.push(s);
+    if (L.shown !== show) { L.el.classList.toggle('show', show); L.shown = show; }
+    if (!show) continue;
+    L.el.style.transform = `translate(${s.x.toFixed(1)}px,${s.y.toFixed(1)}px)`;
+    L.el.style.setProperty('--r', `${Math.max(5, s.r + 5).toFixed(1)}px`);
+    L.el.classList.toggle('big', s.r > 9);
+  }
+}
+
+const dateF = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+const timeF = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' });
+let slow = 0, frames = 0, acc = 0, weak = 0;
+function hud(dt) {
+  const slowTime = Math.abs(S.rate) <= 5;
+  $('date').textContent = dateF.format(S.ms);
+  $('clock').textContent = slowTime ? timeF.format(S.ms) : '';
+  const a = S.auto && world.byId[S.auto.id];
+  $('status').textContent = document.body.classList.contains('hot') ? 'Слишком близко к Солнцу!'
+    : a ? `Автопилот: ${a.name}` : '';
+  slow += dt;
+  if (slow > 0.4) { slow = 0; liveCard(); }
+  // Если кадров мало, снижаем чёткость, а не плавность
+  frames++; acc += dt;
+  if (acc > 3) {
+    weak = frames / acc < 42 && !document.hidden ? weak + 1 : 0;
+    if (weak === 2 && dpr > 1) { weak = 0; dpr = Math.max(1, dpr * 0.8); resize(); }
+    frames = acc = 0;
+  }
+}
+
+function frame(dt) {
+  const jumped = stepWorld(dt);
+  if (S.mode === 'fly') stepFly(dt, jumped); else stepMap(dt);
+  world.faceCamera(camera, dpr);
+  placeLabels();
+  hud(dt);
+  composer.render(dt);
+}
+
+// ---------- Запуск ----------
+setRate(1); refreshList(); resize(); setMode('intro');
+$('events').selectedIndex = 0;
+await world.build(renderer, (k, text) => { $('loadFill').style.transform = `scaleX(${k})`; $('loadText').textContent = text; });
+stepWorld(0);
+{ const e = world.byId.earth; S.map.tYaw = Math.atan2(-e.pos.x, -e.pos.z) + 0.95; }
+frame(0.016);
+document.body.classList.add('ready');
+let last = performance.now();
+renderer.setAnimationLoop((now) => { const dt = clamp((now - last) / 1000, 0.001, 0.08); last = now; frame(dt); });
+window.__solar = { S, world, camera, frame, renderer, found, flyTo, choose, setRate, begin, toggleMode };
