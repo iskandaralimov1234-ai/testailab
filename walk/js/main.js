@@ -85,14 +85,15 @@ function setLang(l) {
   for (const e of document.querySelectorAll('[data-t]')) e.textContent = t[e.dataset.t];
   $('speeds').setAttribute('aria-label', t.speed); $('conds').setAttribute('aria-label', t.track);
   for (const el of document.querySelectorAll('.langs')) group(el, Object.keys(T).map((k) => { const b = btn(T[k].lang, k === l, () => setLang(k)); b.lang = k; b.dataset.s = k.toUpperCase(); return b; }));
-  $('howText').replaceChildren(...t.howP.map((x) => Object.assign(document.createElement('p'), { textContent: x })));
+  const el = (tag, x) => { const e = document.createElement(tag); e.append(...[x].flat()); return e; };
+  $('howText').replaceChildren(...t.howP.flatMap(([h, x]) => [...(h ? [el('h3', h)] : []), Array.isArray(x) ? el('ol', x.map((i) => el('li', i))) : el('p', x)]));
   say(...S.say); ui(); relabel(t);
 }
 
 const skip = (n) => { if (S.skip) { jump(); return; } S.skip = S.skipAll = n; S.reel = performance.now(); if (!S.speed) setSpeed(S.last); ui(); };
 $('skip').onclick = () => skip(10); $('skip100').onclick = () => skip(100);
 $('race').onclick = () => (S.race ? endRace() : startRace());
-$('how').onclick = () => $('dHow').showModal();
+$('how').onclick = $('about').onclick = () => { $('dHow').showModal(); $('dHow').scrollTop = 0; };
 for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('dialog').close();
 $('build').onclick = () => openBuilder({ t, done: (d, kind, nm) => start(d, kind, nm) });
 $('share').onclick = () => {
