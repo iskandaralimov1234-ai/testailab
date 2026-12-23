@@ -41,11 +41,12 @@ button:disabled{color:#a893bb;cursor:default;background:#38214e}
 figure{min-width:0}figcaption{color:var(--pale);font-size:13px;margin-top:6px}
 .hist{flex:1}.hist canvas{width:100%;height:clamp(56px,11vh,110px);display:block}
 .brain{flex:0 1 300px}.brain canvas{width:100%;height:clamp(56px,11vh,110px);display:block}.brain figcaption{display:flex;justify-content:space-between}
-dialog{margin:auto;border:0;border-radius:18px;padding:clamp(18px,3vw,30px);width:min(640px,calc(100vw - 24px));max-height:calc(100dvh - 24px);background:var(--soil);color:#fff;overflow:auto}
+dialog{margin:auto;border:0;border-radius:18px;padding:clamp(18px,3vw,30px);width:min(640px,calc(100vw - 24px));max-height:calc(100dvh - 24px);background:var(--soil);color:#fff;overflow:auto;scrollbar-width:thin;scrollbar-color:#8a6ca6 transparent}
 dialog .seg,#send{background:var(--ink)}dialog .quiet:hover{background:var(--ink)}
 dialog::backdrop{background:rgba(43,22,64,.55)}
 dialog h2{font-size:clamp(20px,2.6vw,28px);margin-bottom:8px}dialog p{color:var(--pale)}
-#howText p+p{margin-top:10px}
+#howText h3{font-size:17px;margin:18px 0 4px}#howText p,#howText li{color:var(--pale);line-height:1.5}#howText ol{padding-left:1.3em}#howText li+li{margin-top:4px}
+.text{background:none;color:#fff;padding:4px 0;text-decoration:underline;text-underline-offset:4px}.text:hover{background:none;color:var(--sky)}
 .foot{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-top:18px}
 label{flex:1 1 180px;color:var(--pale);font-size:13px}
 input{display:block;width:100%;font:500 16px Onest,sans-serif;padding:11px 12px;margin-top:4px;border:0;border-radius:10px;background:#fff;color:var(--ink)}
@@ -58,7 +59,7 @@ input{display:block;width:100%;font:500 16px Onest,sans-serif;padding:11px 12px;
   #speeds{flex:1 0 168px}#speeds button{flex:1;padding:10px 4px}#conds{margin:0;flex:1 1 100%}#conds button{flex:1}
   .jump{flex:1 1 100%}.jump button{flex:1;padding:10px 6px}.acts button{flex:1 1 40%;padding:10px 8px}.hist canvas{height:44px}
   .langs button{padding:8px 10px;font-size:0}.langs button::after{content:attr(data-s);font-size:14px}h1{font-size:18px}
-  #pad{height:min(38vh,320px)}dialog .seg{width:100%}dialog .seg button{flex:1 1 auto;padding:10px 5px;font-size:14px}#presets button{font-size:12.5px;padding:10px 2px}
+  #pad{height:clamp(170px,44vh - 108px,320px)}#presets{margin:8px 0 10px}#dBuild .foot{position:sticky;bottom:calc(-1*clamp(18px,3vw,30px));margin:8px 0 calc(-1*clamp(18px,3vw,30px));padding:8px 0 14px;background:var(--soil)}#dBuild label{flex-basis:140px}#dBuild label span{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}#dBuild label input{margin:0}#dBuild .tools{gap:6px;margin-top:8px}#tip{flex-basis:100%;font-size:13px;line-height:1.35}dialog .seg{width:100%}dialog .seg button{flex:1 1 auto;padding:10px 5px;font-size:14px}#presets button{font-size:12.5px;padding:10px 2px}
 #say{max-width:24ch}
 }
 @media(max-height:560px){.data{display:none}#deck{gap:8px}}
