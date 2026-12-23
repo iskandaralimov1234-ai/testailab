@@ -46,8 +46,12 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(50, 1, 0.02, 40000);
 scene.add(camera);
 // Стартовая чёткость: не больше 2,3 млн пикселей, чтобы встроенная графика справлялась
-let dpr = Math.min(devicePixelRatio, 2, Math.max(1, Math.sqrt(2.3e6 / (innerWidth * innerHeight))));
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, resolveDepthBuffer: false }));
+// Телефон начинает с меньшей чёткости и помнит ту, что подошла в прошлый раз
+const SHARP = 'solar.sharp', kept = touch ? +localStorage.getItem(SHARP) || 0 : 0;
+let dpr = Math.min(devicePixelRatio, touch ? 1.5 : 2, Math.max(1, Math.sqrt((touch ? 1e6 : 2.3e6) / (innerWidth * innerHeight))));
+const TOP = dpr;
+if (kept) dpr = Math.min(dpr, Math.max(1, kept));
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: touch ? 2 : 4, resolveDepthBuffer: false }));
 const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.42, 0.7, 1.0);
 // Свечение размыто, ему хватает половины чёткости. А складывает его с картинкой последний проход:
 // отдельное сложение заставляло видеокарту сглаживать весь кадр второй раз
@@ -72,10 +76,11 @@ const closeUp = new CloseUp();
 composer.addPass(closeUp);
 composer.addPass(bloom);
 const output = new OutputPass();
+output.uniforms.glow = { value: 1 };
 output.uniforms.tGlow = { value: bloom.renderTargetsHorizontal[0].texture };
 {
   const f = output.material.fragmentShader, line = 'gl_FragColor = texture2D( tDiffuse, vUv );';
-  output.material.fragmentShader = f.replace('uniform sampler2D tDiffuse;', 'uniform sampler2D tDiffuse, tGlow;').replace(line, `${line} gl_FragColor.rgb += texture2D( tGlow, vUv ).rgb;`);
+  output.material.fragmentShader = f.replace('uniform sampler2D tDiffuse;', 'uniform sampler2D tDiffuse, tGlow; uniform float glow;').replace(line, `${line} if ( glow > 0. ) gl_FragColor.rgb += texture2D( tGlow, vUv ).rgb;`);
 }
 composer.addPass(output);
 
@@ -507,7 +512,7 @@ $('birthForm').onsubmit = async (e) => {
   if (S.mode === 'intro') begin('map'); else if (S.mode === 'fly') toggleMode(); else overview();
   S.ms = ms; S.snap = true; setRate(0); stepWorld(0);
   toast(t('drawing'), t('drawingP'), 20000);
-  await world.loaded;
+  await world.pictures();
   const canvas = await poster(world, ms, name), blob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
   $('toast').classList.remove('show');
   if (card) URL.revokeObjectURL(card.url);
@@ -686,7 +691,7 @@ const school = new School({
   },
   end(done) { if (done) toast(t('lessonEndT'), t('lessonEndP'), 9000); setRate(1); if (S.ms > Date.UTC(2050, 0, 1)) { S.ms = Date.now(); S.snap = true; } showCard(S.focus); },
 });
-const askSchool = () => { sound.start(); openDialog('school'); };
+const askSchool = () => { world.pictures(); sound.start(); openDialog('school'); };
 $('schoolBtn').onclick = askSchool; $('goSchool').onclick = askSchool;
 
 // ---------- Кадр ----------
@@ -824,7 +829,7 @@ function scan(dt) {
     b = nearby(range, true) || nearby(range, false);
     held = S.pos.distanceTo(world.byId[S.focus].pos) <= range(world.byId[S.focus]);
   }
-  if (b && b.id !== S.near) { S.near = b.id; if (S.focus !== b.id && !S.auto && !held) { S.focus = b.id; showCard(b.id); refreshList(); } }
+  if (b && b.id !== S.near) { S.near = b.id; if (S.focus !== b.id && !S.auto && !held) { S.focus = b.id; if (!b.small) world.want(b.craft ? b.parent : b.id); showCard(b.id); refreshList(); } }
   if (!b) S.near = null;
   const active = b && !found.has(b.id);
   if (!active || S.scan !== b.id) { S.scan = active ? b.id : null; S.scanT = 0; }
@@ -903,9 +908,9 @@ function placeLabels() {
     if (show) taken.push(s);
     if (L.shown !== show) { L.el.classList.toggle('show', show); L.shown = show; }
     if (!show) continue;
-    L.el.style.transform = `translate(${s.x.toFixed(1)}px,${s.y.toFixed(1)}px)`;
-    L.el.style.setProperty('--r', `${Math.max(5, s.r + 5).toFixed(1)}px`);
-    L.el.classList.toggle('big', s.r > 9);
+    const at = `translate(${s.x.toFixed(1)}px,${s.y.toFixed(1)}px)`, r = `${Math.max(5, s.r + 5).toFixed(1)}px`;
+    if (L.at !== at) L.el.style.transform = L.at = at;
+    if (L.r !== r) { L.r = r; L.el.style.setProperty('--r', r); L.el.classList.toggle('big', s.r > 9); }
   }
   // Маленькие спутники: выбранный, тот, что под курсором, затем самые крупные из тех, чьи орбиты видны
   const fam = moons.active, few = [];
@@ -938,14 +943,14 @@ function tiny(x, y, reach) {
   return best;
 }
 
-let slow = 0, frames = 0, acc = -2, weak = 0, trial = null, settled = false;
+const wrote = {}, write = (id, s) => { if (wrote[id] !== s) $(id).textContent = wrote[id] = s; };
+let tick = 1, slow = 0, frames = 0, acc = -2, weak = 0, trial = null, settled = false;
 function hud(dt) {
   const slowTime = Math.abs(S.rate) <= 5;
-  $('date').textContent = dateWords(S.ms);
-  $('clock').textContent = slowTime ? timeF.format(S.ms) : '';
+  tick += dt; if (tick > 0.12) { tick = 0; write('date', dateWords(S.ms)); write('clock', slowTime ? timeF.format(S.ms) : ''); } // дату незачем писать каждый кадр
   const a = S.auto && world.byId[S.auto.id];
-  $('status').textContent = document.body.classList.contains('hot') ? t('hot')
-    : a ? t('auto', { n: a.name }) : '';
+  write('status', document.body.classList.contains('hot') ? t('hot')
+    : a ? t('auto', { n: a.name }) : '');
   slow += dt;
   offerProbe();
   if (slow > 0.4) { slow = 0; liveCard(); }
@@ -955,13 +960,34 @@ function adapt(dt) {
   // Если кадров мало, снижаем чёткость, а не плавность
   if (settled || document.hidden) return;
   acc += dt; if (acc > 0) frames++; // первые две секунды не в счёт: игра ещё загружается
-  if (acc < 1.5) return;
+  if (acc < (touch ? 1 : 1.5)) return;
   const fps = frames / acc; frames = acc = 0;
+  if (touch) return adaptPhone(fps);
   if (trial && fps < trial.fps * 1.08) { dpr = trial.dpr; settled = true; resize(); return; } // не помогло: дело не в чёткости
   trial = null; weak = fps < 50 ? weak + 1 : 0;
   if (weak < 2) return;
   weak = 0;
   if (dpr > 0.75) { trial = { fps, dpr }; dpr = Math.max(0.75, dpr * 0.82); acc = -0.5; resize(); }
+}
+
+// Телефон: сначала сбавляем чёткость, потом убираем свечение, потом ещё немного чёткости. Если не помогло, возвращаем
+// и пробуем позже: телефон греется и может замедлиться через несколько минут. А если стало свободно, чёткость растёт обратно
+let fails = 0, ups = 0, good = 0;
+const sharpen = (v) => { dpr = v; acc = -0.3; resize(); };
+function adaptPhone(fps) {
+  if (world.jobs.length) { trial = null; weak = 0; return; } // догружается карта: это ненадолго
+  if (trial) {
+    const was = trial; trial = null;
+    if (fps < was.fps * 1.08) { sharpen(was.dpr); if (++fails > 3) settled = true; acc = -20; return; }
+    try { localStorage.setItem(SHARP, dpr.toFixed(2)); } catch { /* память закрыта */ }
+  }
+  weak = fps < 48 ? weak + 1 : 0; good = fps > 55 ? good + 1 : 0;
+  if (good > 12 && dpr < TOP && ups < 3) { good = 0; ups++; sharpen(Math.min(TOP, dpr * 1.25)); try { localStorage.setItem(SHARP, dpr.toFixed(2)); } catch { /* память закрыта */ } return; }
+  if (weak < 2) return;
+  weak = 0;
+  if (dpr > 1.05) { trial = { fps, dpr }; sharpen(Math.max(1, dpr * 0.74)); }
+  else if (bloom.enabled) { bloom.enabled = false; output.uniforms.glow.value = 0; }
+  else if (dpr > 0.85) { trial = { fps, dpr }; sharpen(0.82); }
 }
 
 // Что рисовать крупным планом: ближайший маленький спутник и корабль рядом с ним
@@ -1009,5 +1035,8 @@ document.body.classList.add('ready');
 world.loadRest(); if (moment) world.want(moment.id);
 addEventListener('hashchange', () => { const m = readMoment(); if (m) location.reload(); });
 let last = performance.now();
-renderer.setAnimationLoop((now) => { const dt = clamp((now - last) / 1000, 0.001, 0.08); last = now; frame(dt); });
+// Если телефон отобрал видеопамять, картинка застыла бы навсегда: открываем игру заново
+canvas.addEventListener('webglcontextlost', () => { const n = +sessionStorage.getItem('solar.lost') || 0; if (n < 3) { sessionStorage.setItem('solar.lost', n + 1); location.reload(); } });
+// Телефоны с экраном 120 Гц рисуем через кадр: так они не греются и не замедляются
+renderer.setAnimationLoop((now) => { if (touch && now - last < 10) return; const dt = clamp((now - last) / 1000, 0.001, 0.08); last = now; frame(dt); });
 window.__solar = { sound, S, composer, bloom, world, fleet, moons, catalog, closeUp, showFamily, camera, frame, renderer, found, flyTo, choose, setRate, begin, toggleMode, missions, race, quiz, coach, school, voice, ship, useLang, momentLink, probe, launch };
