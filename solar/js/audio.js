@@ -72,6 +72,13 @@ export class Sound {
     this.filter.frequency.setTargetAtTime(260 + p * 900, t, 0.6);
   }
 
+  // Шум воздуха вокруг падающего зонда
+  air(v, f) {
+    if (!this.ctx) return;
+    this.p = v; const t = this.ctx.currentTime;
+    this.engine.gain.setTargetAtTime(v, t, 0.25); this.filter.frequency.setTargetAtTime(f, t, 0.3);
+  }
+
   get live() { return this.ctx && this.on; }
   discover() { if (this.live) [392, 587.3].forEach((f, i) => this.tone(f, 0.075, 0.02, 1.5, 'sine', i * 0.16)); }
   ring(n) { if (this.live) this.tone(392 * 2 ** ((n % 12) / 12), 0.08, 0.01, 0.5); }

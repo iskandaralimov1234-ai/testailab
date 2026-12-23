@@ -21,6 +21,9 @@ import { voice } from './voice.js';
 import { moonName } from './lang/moons.js';
 import { MISSIONS, RANKS, Missions } from './missions.js';
 
+const PROBE_IDS = new Set(['mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto']);
+const sent = () => { try { return new Set(JSON.parse(localStorage.getItem('solar.probes') || '[]')); } catch { return new Set(); } };
+
 const $ = (id) => document.getElementById(id);
 const { clamp, smoothstep, lerp } = THREE.MathUtils;
 const touch = matchMedia('(pointer: coarse)').matches;
@@ -52,7 +55,8 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.42, 0.7, 1.0);
   const size = bloom.setSize.bind(bloom); bloom.setSize = (w, h) => size(w / 2, h / 2);
   const quad = bloom._fsQuad, draw = quad.render.bind(quad); quad.render = (r) => { if (quad.material !== bloom.blendMaterial) draw(r); };
 }
-composer.addPass(new RenderPass(scene, camera));
+const view = new RenderPass(scene, camera);
+composer.addPass(view);
 // Крупный план: спутник в несколько километров и уменьшенный рядом с ним корабль рисуются отдельно,
 // иначе одной глубины не хватит и на камень в двух шагах, и на Солнце за ним
 class CloseUp extends RenderPass {
@@ -75,6 +79,7 @@ output.uniforms.tGlow = { value: bloom.renderTargetsHorizontal[0].texture };
 }
 composer.addPass(output);
 
+const probe = { show: null, busy: false }; // спуск зонда, пока он идёт
 let W = 1, H = 1;
 function resize() {
   W = innerWidth; H = innerHeight;
@@ -82,6 +87,7 @@ function resize() {
   composer.setPixelRatio(dpr); composer.setSize(W, H);
   camera.aspect = W / H;
   camera.updateProjectionMatrix();
+  probe.show?.resize(W / H);
 }
 addEventListener('resize', resize);
 
@@ -175,7 +181,7 @@ function retext() {
   for (const b of document.querySelectorAll('#langs button')) b.setAttribute('aria-pressed', b.dataset.lang === lang);
   $('langSel').value = lang;
   $('events').replaceChildren(new Option(t('jump'), ''), ...L.events.map(([name], i) => new Option(name, i)));
-  $('keys').innerHTML = L.keys.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+  $('keys').innerHTML = (touch ? L.fingers : L.keys).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
   $('pImg').alt = t('posterAlt'); $('loadText').textContent = t('loading');
   $('mode').textContent = t(S.mode === 'fly' ? 'map' : 'fly');
   showSound(); setRate(S.rate); refreshList(); refreshMissions(); coach.show(); school.show(); showShared();
@@ -201,9 +207,9 @@ function refreshMissions() {
   ship.paint(RANKS[r].trim); ship.equip(quiz.parts);
   $('rank').textContent = L.ranks[r];
   $('mName').textContent = n ? n[0] : t('allDone');
-  $('mText').textContent = n ? n[1] : '';
+  $('mText').textContent = n ? (touch && n[2]) || n[1] : '';
   $('mRank').textContent = `${t('rankNow', { r: L.ranks[r] })} ${up ? t('rankLeft', { u: L.ranks[r + 1], n: up.need - missions.done.size }) : t('rankTop')}`;
-  $('mList').innerHTML = MISSIONS.map((m) => `<li class="${missions.done.has(m.id) ? 'done' : ''}"><i aria-hidden="true">${missions.done.has(m.id) ? '✓' : ''}</i><div><b>${L.missions[m.id][0]}</b><p>${L.missions[m.id][1]}</p></div></li>`).join('');
+  $('mList').innerHTML = MISSIONS.map((m) => `<li class="${missions.done.has(m.id) ? 'done' : ''}"><i aria-hidden="true">${missions.done.has(m.id) ? '✓' : ''}</i><div><b>${L.missions[m.id][0]}</b><p>${(touch && L.missions[m.id][2]) || L.missions[m.id][1]}</p></div></li>`).join('');
 }
 
 function distText(au) {
@@ -217,11 +223,14 @@ function lightText(au) {
 
 function showCard(id) {
   const b = world.byId[id];
+  if ($('card').dataset.id !== id) document.body.classList.remove('card-open'); // на телефоне карточка нового тела свёрнута в кнопку
+  $('card').dataset.id = id; $('cShort').textContent = b.name;
   $('card').style.setProperty('--c', b.color);
   $('cType').textContent = b.type; $('cName').textContent = b.name; $('cText').textContent = b.text;
   $('cFacts').innerHTML = (b.craft ? L.craft[id][3] : b.facts.map((f) => [factLabel(f), factValue(f)])).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
   $('cQuiz').hidden = !!b.craft || b.small || !found.has(id);
   const fam = moons.fams.find((f) => f.id === (b.small ? b.parent : id));
+  $('cProbe').hidden = !PROBE_IDS.has(id); $('cProbe').textContent = t('probeCard') + (sent().has(id) ? ' ✓' : '');
   $('cMoons').hidden = !fam; if (fam) $('cMoons').textContent = t('moonsOf', { n: fam.ids.length });
   if (voice.talking && S.said !== id) voice.stop();
   $('card').hidden = false;
@@ -334,7 +343,6 @@ function showFamily(id) {
   const f = moons.fams.find((x) => x.id === id), m = S.map;
   S.focus = moons.whole = id; world.want(id); lookAt(id); showCard(id); refreshList();
   m.tDist = f.reach * 2.5 * Math.max(1, 0.85 / camera.aspect); m.tPitch = 0.5;
-  if (innerWidth < 760) $('card').hidden = true;
 }
 function toggleMode() {
   stopRace();
@@ -375,7 +383,7 @@ function flyTo(id) {
 // ---------- Ввод ----------
 const block = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
 addEventListener('keydown', (e) => {
-  if (S.mode === 'intro' || document.querySelector('dialog[open]') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (S.mode === 'intro' || S.mode === 'probe' || document.querySelector('dialog[open]') || e.ctrlKey || e.metaKey || e.altKey) return;
   const el = document.activeElement;
   const inField = el && /INPUT|SELECT/.test(el.tagName);
   if (inField && /^(Arrow|Space|Enter)/.test(e.code)) return;
@@ -401,7 +409,7 @@ let pinch = 0, moved = 0;
 canvas.addEventListener('pointerdown', (e) => {
   canvas.setPointerCapture(e.pointerId);
   document.activeElement?.blur?.();
-  drag.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); moved = 0; pinch = 0;
+  drag.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); moved = drag.size > 1 ? 99 : 0; pinch = 0; stick.x = stick.y = 0; hold.go = hold.boost = hold.back = false;
 });
 canvas.addEventListener('pointermove', (e) => {
   if (e.pointerType === 'mouse') { pointer.x = e.clientX; pointer.y = e.clientY; pointer.active = true; }
@@ -410,6 +418,7 @@ canvas.addEventListener('pointermove', (e) => {
   const dx = e.clientX - p.x, dy = e.clientY - p.y;
   p.x = e.clientX; p.y = e.clientY; moved += Math.abs(dx) + Math.abs(dy);
   if (S.mode === 'fly') {
+    if (drag.size === 2) return glide();
     if (e.pointerType !== 'mouse') { stick.x = clamp((p.x - p.x0) / 90, -1, 1); stick.y = clamp((p.y - p.y0) / 90, -1, 1); }
     return;
   }
@@ -420,10 +429,20 @@ canvas.addEventListener('pointermove', (e) => {
     pinch = d;
   } else { S.map.tYaw -= dx * 0.005; S.map.tPitch = clamp(S.map.tPitch + dy * 0.005, -1.5, 1.5); }
 });
+// Полёт на телефоне: раздвинуть два пальца — вперёд, ещё шире — форсаж, свести — назад. Сдвиг обоих пальцев поворачивает
+function glide() {
+  const [a, b] = [...drag.values()], gap = Math.hypot(a.x - b.x, a.y - b.y), x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
+  if (!pinch) { pinch = gap; drag.mid = [x, y]; }
+  const d = gap - pinch, wide = Math.min(W, H); moved = 99;
+  hold.go = d > wide * 0.07; hold.boost = d > wide * 0.42; hold.back = d < -wide * 0.07;
+  const turn = (u) => Math.sign(u) * clamp((Math.abs(u) - 14) / 110, 0, 1);
+  stick.x = turn(x - drag.mid[0]); stick.y = turn(y - drag.mid[1]);
+}
 const release = (e) => {
   if (!drag.delete(e.pointerId)) return;
-  stick.x = stick.y = 0; pinch = 0;
-  if (e.type === 'pointerup' && moved < 6 && S.mode !== 'intro') pick(e.clientX, e.clientY);
+  stick.x = stick.y = 0; pinch = 0; hold.go = hold.boost = hold.back = false;
+  for (const p of drag.values()) { p.x0 = p.x; p.y0 = p.y; }
+  if (e.type === 'pointerup' && moved < 6 && S.mode !== 'intro' && S.mode !== 'probe') pick(e.clientX, e.clientY);
 };
 canvas.addEventListener('pointerup', release);
 canvas.addEventListener('pointercancel', release);
@@ -442,12 +461,6 @@ function pick(x, y) {
   if (best) choose(best.id);
 }
 
-for (const [id, k] of [['bGo', 'go'], ['bBoost', 'boost'], ['bBack', 'back']]) {
-  const el = $(id), set = (v) => (e) => { e.preventDefault(); hold[k] = v; el.classList.toggle('on', v); };
-  el.addEventListener('pointerdown', set(true));
-  for (const t of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(t, set(false));
-  el.addEventListener('contextmenu', (e) => e.preventDefault());
-}
 $('mode').onclick = toggleMode;
 $('all').onclick = () => { if (S.mode === 'fly') toggleMode(); else overview(); };
 const showSound = () => { $('sound').setAttribute('aria-pressed', sound.on); $('sound').textContent = t(sound.on ? 'soundOn' : 'soundOff'); };
@@ -455,7 +468,11 @@ $('sound').onclick = () => { if (!sound.toggle()) voice.stop(); showSound(); };
 $('helpBtn').onclick = () => openDialog('help');
 $('coachAgain').onclick = () => { $('help').close(); if (S.mode !== 'fly') toggleMode(); found.delete('moon'); saveFound(); refreshList(); coach.start(); };
 $('cMoons').onclick = () => { const b = world.byId[S.focus]; catalog.open(b.small ? b.parent : b.id); };
-$('cClose').onclick = () => { voice.stop(); $('card').hidden = true; };
+$('cClose').onclick = () => {
+  voice.stop();
+  if (getComputedStyle($('cClose')).getPropertyValue('--fold')) document.body.classList.remove('card-open'); else $('card').hidden = true;
+};
+$('cOpen').onclick = () => { document.body.classList.add('card-open'); $('card').scrollTop = 0; };
 $('listBtn').onclick = () => document.body.classList.toggle('list-open');
 $('reset').onclick = () => { found.clear(); saveFound(); missions.reset(); quiz.reset(); refreshList(); refreshMissions(); $('help').close(); toast(t('resetT'), t('resetP')); };
 
@@ -555,6 +572,46 @@ function openMoment() {
   setRate(1); showCard(id); refreshList(); moment = null;
 }
 $('goShared').onclick = openMoment;
+
+// ---------- Зонд ----------
+// Сам спуск загружается отдельно, когда его впервые попросили: на запуск игры он не влияет
+async function launch(id) {
+  if (probe.busy || race.on || !PROBE_IDS.has(id)) return;
+  probe.busy = true; const b = world.byId[id], mode = S.mode;
+  sound.start(); voice.stop(); if (coach.on) coach.stop(); school.stop(); S.auto = null; S.vel = 0;
+  document.body.classList.add('probing'); keys.clear(); pointer.active = false; S.mode = 'probe'; probe.mode = mode;
+  // Зонд уходит от корабля к планете, пока готовится спуск
+  const from = mode === 'fly' ? ship.group.position.clone() : camera.position.clone().addScaledVector(v1.set(0.3, -0.35, -1).applyQuaternion(camera.quaternion).normalize(), camera.position.distanceTo(b.pos) * 0.12);
+  dot.scale.setScalar(camera.position.distanceTo(from) * 0.012); dot.visible = true; probe.shot = { t: 0, from, b };
+  sound.click();
+  try {
+    const [mod] = await Promise.all([import('./probe.js'), new Promise((r) => setTimeout(r, calm ? 300 : 1500))]);
+    $('fade').classList.add('on'); await new Promise((r) => setTimeout(r, 420));
+    const show = new mod.ProbeShow(id, { renderer, touch, calm, sound, canvas, name: b.name, done: recall });
+    show.resize(W / H); await show.ready;
+    probe.sharp = { dpr, settled }; acc = -1.5; frames = weak = 0; trial = null; settled = false;
+    probe.show = show; view.scene = show.scene; view.camera = show.camera; closeUp.enabled = false; $('labels').hidden = true;
+  } catch (e) { console.error(e); recall(); toast(t('probeFail'), t('probeFailP')); }
+  dot.visible = false; probe.shot = null; probe.busy = false;
+  requestAnimationFrame(() => $('fade').classList.remove('on'));
+}
+function recall() {
+  if (probe.show) { probe.show.close(); trial = null; frames = weak = 0; acc = -1.5; settled = probe.sharp.settled; if (dpr !== probe.sharp.dpr) { dpr = probe.sharp.dpr; probe.show = null; resize(); } }
+  probe.show = null; view.scene = scene; view.camera = camera; $('labels').hidden = false;
+  document.body.classList.remove('probing'); S.mode = probe.mode; S.camSnap = true; keys.clear(); pointer.active = false;
+  if (!$('card').hidden) showCard(S.focus);
+}
+const dot = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 3, 1.8) }));
+dot.visible = false; scene.add(dot);
+$('cProbe').onclick = () => launch(S.focus);
+$('probeBtn').onclick = () => launch($('probeBtn').dataset.id);
+// Кнопка у планеты: видна, когда корабль рядом и никуда не летит
+function offerProbe() {
+  let id = '';
+  if (S.mode === 'fly' && !S.auto && !race.on && !school.on) { const b = world.byId[S.focus], p = PROBE_IDS.has(S.focus) ? b : null; if (p && S.pos.distanceTo(p.pos) < zoneOf(p) * 1.5) id = p.id; }
+  const el = $('probeBtn'), key = id + lang; if (el.dataset.key === key) return;
+  el.dataset.key = key; el.dataset.id = id; el.hidden = !id; if (id) el.textContent = t('probe', { n: world.byId[id].name });
+}
 
 // ---------- Все спутники ----------
 const catalog = new Catalog({ moons, world, found, open: openDialog, choose, family: showFamily });
@@ -890,7 +947,11 @@ function hud(dt) {
   $('status').textContent = document.body.classList.contains('hot') ? t('hot')
     : a ? t('auto', { n: a.name }) : '';
   slow += dt;
+  offerProbe();
   if (slow > 0.4) { slow = 0; liveCard(); }
+  adapt(dt);
+}
+function adapt(dt) {
   // Если кадров мало, снижаем чёткость, а не плавность
   if (settled || document.hidden) return;
   acc += dt; if (acc > 0) frames++; // первые две секунды не в счёт: игра ещё загружается
@@ -913,6 +974,8 @@ function closer(b) {
 
 function frame(dt) {
   world.pump();
+  if (probe.show) { probe.show.step(dt); composer.render(dt); adapt(dt); return; }
+  if (probe.shot) { const s = probe.shot; s.t += dt; const k = Math.min(1, s.t / 1.7), e = k * k * (1.6 - 0.6 * k); dot.position.lerpVectors(s.from, s.b.pos, e * (1 - (s.b.R * 0.98) / s.from.distanceTo(s.b.pos))); composer.render(dt); return; }
   const jumped = stepWorld(dt);
   if (S.mode === 'fly') stepFly(dt, jumped); else stepMap(dt);
   const px = H / 2 / Math.tan((camera.fov * Math.PI) / 360);
@@ -947,4 +1010,4 @@ world.loadRest(); if (moment) world.want(moment.id);
 addEventListener('hashchange', () => { const m = readMoment(); if (m) location.reload(); });
 let last = performance.now();
 renderer.setAnimationLoop((now) => { const dt = clamp((now - last) / 1000, 0.001, 0.08); last = now; frame(dt); });
-window.__solar = { sound, S, composer, bloom, world, fleet, moons, catalog, closeUp, showFamily, camera, frame, renderer, found, flyTo, choose, setRate, begin, toggleMode, missions, race, quiz, coach, school, voice, ship, useLang, momentLink };
+window.__solar = { sound, S, composer, bloom, world, fleet, moons, catalog, closeUp, showFamily, camera, frame, renderer, found, flyTo, choose, setRate, begin, toggleMode, missions, race, quiz, coach, school, voice, ship, useLang, momentLink, probe, launch };
