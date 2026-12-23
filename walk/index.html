@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ИИ учится ходить</title>
+<meta name="description" content="Нарисуйте человечка. Сначала он падает, а через несколько поколений бежит. Обучите своего и отправьте другу.">
+<meta property="og:title" content="ИИ учится ходить">
+<meta property="og:description" content="Нарисуйте человечка. Сначала он падает, а через несколько поколений бежит. Обучите своего и отправьте другу.">
+<meta property="og:url" content="https://iskandaralimov1234-ai.github.io/testailab/walk/">
+<meta property="og:image" content="https://iskandaralimov1234-ai.github.io/testailab/walk/img/card.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#ffc91f">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23ffc91f'/%3E%3Cpath d='M15 11v8l-5 8M15 19l6 7' stroke='%23ff4a3a' stroke-width='4' stroke-linecap='round' fill='none'/%3E%3Ccircle cx='16' cy='9' r='5.5' fill='%23ff4a3a'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="stage" aria-hidden="true"></canvas>
+<header>
+  <div>
+    <h1><span id="genWord"></span> <b id="gen">1</b></h1>
+    <p id="say" role="status"></p>
+  </div>
+  <div class="right">
+    <nav class="langs"></nav>
+    <p class="big"><b id="dist">0</b></p>
+    <p id="rec"></p>
+    <ol id="board" hidden></ol>
+  </div>
+</header>
+<section id="deck">
+  <div class="row">
+    <div class="seg" id="speeds" role="group"></div>
+    <div class="jump"><button id="skip" class="main"></button><button id="skip100" class="main"></button></div>
+    <div class="seg multi" id="conds" role="group"></div>
+  </div>
+  <div class="row data">
+    <figure class="hist"><canvas id="hist"></canvas><figcaption data-t="history"></figcaption></figure>
+    <figure class="brain"><canvas id="brain"></canvas><figcaption><span data-t="senses"></span><span data-t="brain"></span><span data-t="muscles"></span></figcaption></figure>
+  </div>
+  <div class="row acts">
+    <button id="race"></button><button id="build" data-t="build"></button><button id="share" data-t="share"></button><button id="how" class="quiet" data-t="how"></button>
+  </div>
+</section>
+
+<dialog id="dBuild" aria-labelledby="bT">
+  <nav class="langs"></nav>
+  <h2 id="bT" data-t="bTitle"></h2>
+  <p id="bHint"></p>
+  <div class="seg light" id="presets" role="group"></div>
+  <canvas id="pad"></canvas>
+  <div class="tools"><div class="seg light" id="tools" role="group"></div><p id="tip" role="status"></p></div>
+  <div class="foot"><label><span data-t="name"></span><input id="name" maxlength="16" autocomplete="off"></label><button id="bGo" class="main" data-t="go"></button><button id="bNo" class="quiet" data-t="cancel"></button></div>
+</dialog>
+<dialog id="dShare" aria-labelledby="sT">
+  <h2 id="sT"></h2><p data-t="shText"></p>
+  <input id="link" readonly>
+  <div class="foot"><button id="copy" class="main"></button><button id="send" data-t="send"></button><button class="quiet" data-close data-t="close"></button></div>
+</dialog>
+<dialog id="dHow" aria-labelledby="hT">
+  <h2 id="hT" data-t="how"></h2><div id="howText"></div>
+  <div class="foot"><button class="main" data-close data-t="close"></button></div>
+</dialog>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

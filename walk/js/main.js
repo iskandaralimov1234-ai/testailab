@@ -1,0 +1,187 @@
+import { Walker, PRESETS, plan, ground, LIMIT } from './body.js';
+import { Evolution } from './evo.js';
+import { creature, scene, brain, FAM, INK, SKY } from './draw.js';
+import { encode, decode } from './share.js';
+import { T } from './lang.js';
+import { openBuilder, relabel } from './builder.js';
+
+const $ = (id) => document.getElementById(id);
+const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* приватный режим */ } } };
+let lang = [store.get('solar.lang'), ...(navigator.languages || []).map((l) => l.slice(0, 2))].find((l) => T[l]) || 'ru', t = T[lang];
+const num = (v, d = 1) => { const s = Math.max(0, v).toFixed(d); return lang === 'en' ? s : s.replace('.', ','); };
+
+const ME = 0, FRIEND = 2, PACE = 1.5; // цвета; секунд на поколение при скорости 1×
+const S = { kind: 'biped', name: null, cond: {}, speed: 1, last: 1, skip: 0, skipAll: 0, cam: 0, rest: 0, wait: 0, reel: 0, race: null, rival: null, rivalDist: 0, beat: false, best: null, mark: 0, marks: [], say: ['s0'], show: null, time: 0 };
+let evo, busy = false;
+const name = () => S.name || t.names[S.kind] || t.own;
+
+function run(design, w, cond) { const k = new Walker(design, plan(design), w, cond); while (!k.dead) k.frame(); return k.dist; }
+// На поле выходит лучший на эту минуту, а рядом бегун друга
+function show() {
+  const c = evo.champs.at(-1) || { gen: 0, w: evo.zero };
+  S.show = { gen: c.gen, w: new Walker(evo.design, evo.P, c.w, S.cond) }; S.cam = 0; S.rest = 0;
+  S.rivalWalker = S.rival && new Walker(S.rival.design, plan(S.rival.design), S.rival.w, S.cond);
+  if (c.gen && S.say[0] === 's0') say('s1');
+  ui();
+}
+
+function start(design, kind, nm) {
+  Object.assign(S, { kind, name: nm, best: null, mark: 0, marks: [], race: null, skip: 0, wait: 0, beat: false });
+  evo = new Evolution(design, S.cond);
+  say(...(S.rival ? ['rival', S.rival.name, num(S.rivalDist)] : ['s0'])); show();
+}
+function say(...a) { S.say = a; const v = t[a[0]]; $('say').textContent = typeof v === 'function' ? v(...a.slice(1)) : v; }
+
+// Обучение идёт в фоне, пока лучший бежит по полю
+async function learn() {
+  const e = evo; busy = true;
+  const c = await e.step().catch((x) => { console.error(x); return null; }); busy = false;
+  if (!c || e !== evo) return;
+  if (!S.best || c.dist > S.best.dist) S.best = { w: c.w, dist: c.dist, cond: c.cond, design: e.design };
+  if (S.skip && !--S.skip) jump();
+  else if (S.skip && performance.now() - S.reel > 1500) { S.reel = performance.now(); show(); } // при перемотке видно, как меняется походка
+  else ui();
+  if (S.skip && S.speed && !document.querySelector('dialog[open]')) learn(); // при перемотке кадров не ждём
+}
+function jump() { S.skip = 0; S.wait = 0; say('sjump', evo.log.length); show(); }
+const MARKS = [100, 75, 50, 40, 30, 20, 10, 5];
+function remark(d) { // объявляем то, что зритель видит сейчас на поле
+  if (S.rival && !S.beat && d > Math.max(3, S.rivalDist)) { S.beat = true; say('beat', S.rival.name); }
+  const m = MARKS.find((v) => d >= v); if (m > S.mark) { S.mark = m; if (S.say[0] !== 'beat') say('sm', m); }
+}
+
+function startRace() {
+  const c = evo.champs.filter((k, i, a) => !i || k.w !== a[i - 1].w), n = Math.min(4, c.length), pick = [{ gen: 0, w: evo.zero }];
+  for (let i = 0; i < n; i++) pick.push(c[Math.round(((i / Math.max(1, n - 1)) ** 1.3) * (c.length - 1))]);
+  S.race = [...new Set(pick)].map((k, i) => ({ gen: k.gen, fam: i, w: new Walker(evo.design, evo.P, k.w, S.cond) }));
+  S.skip = 0; S.cam = 0; S.rest = 0; if (S.speed !== 1) setSpeed(1); say('srace'); ui();
+}
+function endRace() { S.race = null; say('sback'); show(); }
+
+// ——— интерфейс ———
+function setSpeed(v) { if (v) S.last = v; S.speed = v; ui(); }
+const btn = (text, on, fn, aria) => { const b = document.createElement('button'); b.textContent = text; b.setAttribute('aria-pressed', !!on); if (aria) b.setAttribute('aria-label', aria); b.onclick = fn; return b; };
+function group(el, list) { // не теряем фокус при перерисовке
+  const i = [...el.children].indexOf(document.activeElement); el.replaceChildren(...list); if (i >= 0) el.children[i]?.focus();
+}
+function ui() {
+  $('genWord').textContent = S.race ? t.race : t.gen; $('gen').textContent = S.race ? '' : S.show.gen;
+  group($('speeds'), [[0, '❚❚', t.pause], [1, '1×'], [4, '4×'], [16, '16×']].map(([v, x, a]) => btn(x, S.speed === v, () => setSpeed(v), a || `${t.speed} ${x}`)));
+  group($('conds'), ['hills', 'ice', 'wind'].map((k) => btn(t[k], S.cond[k], () => toggle(k))));
+  $('skip').textContent = S.skip ? t.stop(S.skipAll - S.skip, S.skipAll) : t.skip(10); $('skip100').textContent = t.skip(100); $('skip100').hidden = !!S.skip; $('skip').disabled = $('skip100').disabled = !!S.race;
+  const ready = evo.champs.length >= 5; $('race').disabled = !ready; $('race').textContent = S.race ? t.back : ready ? t.race : t.raceSoon;
+  $('rec').textContent = S.race || !S.best ? '' : `${t.record}: ${num(S.best.dist)} ${t.m}`;
+  $('board').hidden = !S.race; $('dist').parentElement.hidden = !!S.race;
+  drawHist();
+}
+function toggle(k) {
+  S.cond = { ...S.cond, [k]: !S.cond[k] }; S.best = null; S.beat = false; S.mark = 0; S.marks.push(evo.log.length);
+  evo.setCond(S.cond);
+  if (S.rival) S.rivalDist = run(S.rival.design, S.rival.w, S.cond);
+  if (S.race) startRace(); else { say('scond'); show(); }
+}
+function setLang(l) {
+  lang = l; t = T[l]; store.set('solar.lang', l); document.documentElement.lang = l; document.title = t.title;
+  for (const e of document.querySelectorAll('[data-t]')) e.textContent = t[e.dataset.t];
+  $('speeds').setAttribute('aria-label', t.speed); $('conds').setAttribute('aria-label', t.track);
+  for (const el of document.querySelectorAll('.langs')) group(el, Object.keys(T).map((k) => { const b = btn(T[k].lang, k === l, () => setLang(k)); b.lang = k; b.dataset.s = k.toUpperCase(); return b; }));
+  $('howText').replaceChildren(...t.howP.map((x) => Object.assign(document.createElement('p'), { textContent: x })));
+  say(...S.say); ui(); relabel(t);
+}
+
+const skip = (n) => { if (S.skip) { jump(); return; } S.skip = S.skipAll = n; S.reel = performance.now(); if (!S.speed) setSpeed(S.last); ui(); };
+$('skip').onclick = () => skip(10); $('skip100').onclick = () => skip(100);
+$('race').onclick = () => (S.race ? endRace() : startRace());
+$('how').onclick = () => $('dHow').showModal();
+for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('dialog').close();
+$('build').onclick = () => openBuilder({ t, done: (d, kind, nm) => start(d, kind, nm) });
+$('share').onclick = () => {
+  if (!S.best) { say('early'); return; }
+  const d = num(S.best.dist); $('sT').textContent = t.shTitle(name(), d); $('copy').textContent = t.copy;
+  $('link').value = `${location.origin}${location.pathname}#w=${encode({ ...S.best, name: S.name || t.names[S.kind] || '' })}`;
+  $('send').hidden = !navigator.share; $('dShare').showModal();
+};
+$('copy').onclick = async () => { const l = $('link'); try { await navigator.clipboard.writeText(l.value); } catch { l.select(); document.execCommand('copy'); } $('copy').textContent = t.copied; };
+$('send').onclick = () => navigator.share({ text: t.msg(name(), num(S.best.dist)), url: $('link').value }).catch(() => {});
+addEventListener('keydown', (e) => { if (e.code === 'Space' && !document.querySelector('dialog[open]') && !e.target.closest('button,input')) { e.preventDefault(); setSpeed(S.speed ? 0 : S.last); } });
+
+// ——— рисование ———
+const stage = $('stage'), g = stage.getContext('2d'), hc = $('hist'), bc = $('brain');
+let W, H, dpr, floor;
+function fit(c) { const r = c.getBoundingClientRect(), w = Math.round(r.width * dpr), h = Math.round(r.height * dpr); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } const x = c.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); return [x, r.width, r.height]; }
+function resize() { dpr = Math.min(2, devicePixelRatio || 1); [, W, H] = fit(stage); floor = $('deck').getBoundingClientRect().top - Math.max(22, H * .035); drawHist(); if (evo) render(0); }
+new ResizeObserver(resize).observe($('deck')); addEventListener('resize', resize);
+
+function drawHist() {
+  if (!evo || !dpr) return;
+  const [x, w, h] = fit(hc); x.clearRect(0, 0, w, h);
+  const L = evo.log, n = Math.max(24, L.length), bw = w / n, top = Math.max(10, ...L);
+  L.forEach((v, i) => { const k = Math.max(2, v / top * (h - 16)); const r = S.race && S.race.find((q) => q.gen === i + 1); x.fillStyle = r ? FAM[r.fam] : S.race ? '#7a5c96' : S.show?.gen === i + 1 ? '#fff' : SKY; x.fillRect(i * bw, h - k, Math.max(1, Math.min(bw - (bw > 4 ? 2 : 0), 26)), k); });
+  x.fillStyle = '#6fe3ff'; for (const m of S.marks) x.fillRect(m * bw - 1, 0, 2, h);
+  x.fillStyle = '#5a3f74'; x.fillRect(0, h - 1, w, 1);
+  if (L.length) { const i = L.indexOf(Math.max(...L)); x.fillStyle = '#fff'; x.font = '600 12px Onest, sans-serif'; x.textBaseline = 'bottom'; x.textAlign = i * bw > w - 40 ? 'right' : 'left'; x.fillText(`${num(L[i])} ${t.m}`, i * bw, h - L[i] / top * (h - 16) - 1); }
+}
+
+function render(dt) {
+  const s = Math.min(W / 5.2, floor / 3.5, 230);
+  let lead = S.show.w;
+  if (S.race) { // камера за тем, кто дальше всех из бегущих; меняем, только если новый заметно впереди
+    const act = S.race.map((r) => r.w); lead = act.includes(S.leader) && !S.leader.dead ? S.leader : null;
+    for (const w of act) if (!w.dead && (!lead || w.dist > lead.dist + .25)) lead = w;
+    S.leader = lead ||= act.reduce((x, y) => (y.dist > x.dist ? y : x));
+  }
+  const want = Math.max(W / s * .12, lead.cx()) ; S.cam += (want - S.cam) * (1 - Math.exp(-dt * (4 + S.speed)));
+  const view = { s, ox: W * .5 - S.cam * s, oy: floor };
+  const flags = []; if (S.best && !S.race) flags.push({ x: S.best.dist, c: '#fff' }); if (S.rival && !S.race) flags.push({ x: S.rivalDist, c: FAM[FRIEND], t: S.rival.name || t.friend });
+  scene(g, W, H, view, S.cam, S.cond, flags, S.time, t.m);
+  const vis = (w) => { const x = view.ox + w.x[0] * s; return x > -200 && x < W + 200; };
+  const tag = (w, text) => { g.font = `600 ${Math.max(12, s * .1)}px Onest, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'bottom'; g.fillStyle = INK; g.fillText(text, view.ox + w.x[0] * s, view.oy - (w.y[0] + .28) * s); };
+  if (S.intro) return;
+  if (S.race) {
+    for (const r of S.race) if (vis(r.w)) creature(g, evo.design, r.w.x, r.w.y, r.fam, view, { dead: r.w.dead, speed: r.w.vx[0] });
+    // подписи не налезают друг на друга
+    const rows = []; for (const r of [...S.race].sort((a, b) => a.w.x[0] - b.w.x[0])) if (vis(r.w)) {
+      g.font = `600 ${Math.max(12, s * .1)}px Onest, sans-serif`; const text = `${t.gen} ${r.gen}`, x = view.ox + r.w.x[0] * s, wd = g.measureText(text).width / 2 + 5; let k = 0; while (rows.some((q) => q.k === k && x - wd < q.r)) k++;
+      rows.push({ k, r: x + wd }); g.textAlign = 'center'; g.textBaseline = 'bottom'; g.fillStyle = INK; g.fillText(text, x, view.oy - (Math.max(1.55, evo.design.n[0][1]) + .34) * s - k * Math.max(15, s * .13));
+    }
+    $('board').replaceChildren(...[...S.race].sort((a, b) => b.w.dist - a.w.dist).map((r) => { const li = document.createElement('li'), i = document.createElement('i'); i.style.background = FAM[r.fam]; li.append(`${t.gen} ${r.gen}: ${num(r.w.dist)} ${t.m}${t[r.w.dead] ? ', ' + t[r.w.dead] : ''}`, i); return li; }));
+  } else {
+    if (S.rivalWalker && vis(S.rivalWalker)) { const r = S.rivalWalker; creature(g, S.rival.design, r.x, r.y, FRIEND, view, { dead: r.dead, speed: r.vx[0] }); tag(r, S.rival.name || t.friend); }
+    creature(g, evo.design, lead.x, lead.y, ME, view, { dead: lead.dead, speed: lead.vx[0], dots: true });
+    $('dist').textContent = `${num(lead.dist)} ${t.m}`;
+  }
+  if (bc.offsetWidth) { const [x, w, h] = fit(bc); brain(x, w, h, lead); }
+}
+
+let prev = 0, acc = 0;
+function tick(now) {
+  requestAnimationFrame(tick);
+  const dt = Math.min(.05, (now - prev) / 1000 || 0); prev = now; advance(dt);
+}
+function advance(dt) {
+  if (document.querySelector('dialog[open]')) return;
+  if (S.speed && !S.race) { S.wait -= dt * S.speed; if (!busy && (S.skip || S.wait <= 0)) { S.wait = PACE; learn(); } }
+  if (S.speed) {
+    S.time += dt; acc += dt * 60 * S.speed; const end = performance.now() + 14;
+    while (acc >= 1) {
+      acc--;
+      if (S.race) { for (const r of S.race) r.w.frame(); if (S.race.every((r) => r.w.dead)) { if (!S.rest) { S.rest = 1; say('swin', [...S.race].sort((a, b) => b.w.dist - a.w.dist)[0].gen); } acc = 0; break; } }
+      else if (!S.show.w.dead || (S.rivalWalker && !S.rivalWalker.dead && S.show.w.dead !== 'fell')) { S.show.w.frame(); S.rivalWalker?.frame(); remark(S.show.w.dist); }
+      else { S.show.w.frame(); S.rivalWalker?.frame(); S.rest += 1 / 60; if (S.rest > .8 * Math.min(3, S.speed)) { show(); acc = 0; break; } }
+      if (performance.now() > end) { acc = 0; break; }
+    }
+  }
+  render(dt);
+}
+
+addEventListener('hashchange', () => { if (/^#w=/.test(location.hash)) location.reload(); });
+const link = /#w=([\w-]+)/.exec(location.hash);
+if (link) { S.rival = decode(link[1]); if (S.rival) { S.cond = S.rival.cond; S.rivalDist = run(S.rival.design, S.rival.w, S.cond); } }
+document.documentElement.lang = lang;
+start(PRESETS.biped, 'biped', null); if (link && !S.rival) S.say = ['badlink'];
+setLang(lang); resize(); requestAnimationFrame(tick);
+// сначала рисуем, потом смотрим
+S.intro = true; document.body.classList.add('intro'); render(0);
+$('dBuild').addEventListener('close', () => { S.intro = false; document.body.classList.remove('intro'); }, { once: true });
+openBuilder({ t, first: true, hint: () => (link ? $('say').textContent : ''), done: (d, kind, nm) => start(d, kind, nm) });
+window.__walk = { S, get evo() { return evo; }, advance, learn, show, render, run, encode, decode, startRace };

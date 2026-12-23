@@ -25,6 +25,7 @@ h1,h2{font-family:Unbounded,sans-serif;font-weight:400;letter-spacing:-.02em;lin
 h1{font-size:clamp(32px,5vw,64px)}
 header p{max-width:36ch;color:#b3ab9b}
 .project{display:block;color:inherit;text-decoration:none}
+.project+.project{margin-top:clamp(40px,6vw,88px)}
 .project img{display:block;width:100%;aspect-ratio:16/9;max-height:68vh;object-fit:cover;border-radius:6px}
 .project div{display:grid;grid-template-columns:1fr 1fr auto;gap:12px 40px;align-items:start;padding-top:22px}
 h2{font-size:clamp(22px,2.6vw,34px)}
@@ -44,12 +45,16 @@ nav{display:flex;gap:4px;width:100%;order:-1}nav button{background:none;border:0
     <img src="solar/img/preview.jpg" width="1600" height="900" alt="Корабль подлетает к Сатурну с кольцами">
     <div><h2 data-t="name">Солнечная система</h2><p data-t="text">Летайте между планетами, крутите время от 1800 до 2100 года, найдите «Вояджеры» и посмотрите на небо в свой день рождения.</p><span class="go" data-t="go">Играть</span></div>
   </a>
+  <a class="project" href="walk/">
+    <img src="walk/img/preview.jpg" width="1280" height="720" loading="lazy" alt="Разноцветные существа из палочек бегут наперегонки">
+    <div><h2 data-t="name2">ИИ учится ходить</h2><p data-t="text2">Нарисуйте человечка. Сначала он падает, а через несколько поколений бежит. Обучите его и отправьте другу.</p><span class="go" data-t="go">Играть</span></div>
+  </a>
 </main>
 <script>
 const T = {
-  ru: { lang: 'Русский', lead: 'Проекты, которые построил Claude. Открываются прямо в браузере.', name: 'Солнечная система', text: 'Летайте между планетами, крутите время от 1800 до 2100 года, найдите «Вояджеры» и посмотрите на небо в свой день рождения.', go: 'Играть' },
-  uz: { lang: 'Oʻzbekcha', lead: 'Claude yaratgan loyihalar. Toʻgʻridan-toʻgʻri brauzerda ochiladi.', name: 'Quyosh tizimi', text: 'Sayyoralar orasida uching, vaqtni 1800-yildan 2100-yilgacha aylantiring, «Voyajer»larni toping va tugʻilgan kuningiz osmonini koʻring.', go: 'Oʻynash' },
-  en: { lang: 'English', lead: 'Projects built by Claude. They open right in your browser.', name: 'Solar System', text: 'Fly between the planets, turn time from 1800 to 2100, find the Voyagers and see the sky of your birthday.', go: 'Play' },
+  ru: { lang: 'Русский', lead: 'Проекты, которые построил Claude. Открываются прямо в браузере.', name: 'Солнечная система', text: 'Летайте между планетами, крутите время от 1800 до 2100 года, найдите «Вояджеры» и посмотрите на небо в свой день рождения.', name2: 'ИИ учится ходить', text2: 'Нарисуйте человечка. Сначала он падает, а через несколько поколений бежит. Обучите его и отправьте другу.', go: 'Играть' },
+  uz: { lang: 'Oʻzbekcha', lead: 'Claude yaratgan loyihalar. Toʻgʻridan-toʻgʻri brauzerda ochiladi.', name: 'Quyosh tizimi', text: 'Sayyoralar orasida uching, vaqtni 1800-yildan 2100-yilgacha aylantiring, «Voyajer»larni toping va tugʻilgan kuningiz osmonini koʻring.', name2: 'SI yurishni oʻrganadi', text2: 'Odamcha chizing. U avval yiqiladi, bir necha avloddan keyin esa yuguradi. Uni oʻrgating va doʻstingizga yuboring.', go: 'Oʻynash' },
+  en: { lang: 'English', lead: 'Projects built by Claude. They open right in your browser.', name: 'Solar System', text: 'Fly between the planets, turn time from 1800 to 2100, find the Voyagers and see the sky of your birthday.', name2: 'AI learns to walk', text2: 'Draw a little person. It falls over at first, and a few generations later it runs. Train it and send it to a friend.', go: 'Play' },
 };
 let saved = null; try { saved = localStorage.getItem('solar.lang'); } catch {}
 const nav = document.querySelector('nav');
