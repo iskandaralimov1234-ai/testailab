@@ -1,0 +1,8 @@
+# Промежуточные боты, журналы и черновые опыты: много места, в проекте не нужны. Нынешний бот: train/map/mid-map.json
+/train/*.json
+/train/*.json.tmp
+/train/*.log
+/train/map/*.json
+!/train/map/mid-map.json
+/train/fix/
+/train/hunt/
