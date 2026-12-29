@@ -9,7 +9,7 @@ end
 for k, v in pairs( { TEAM_RADIANT = 2, TEAM_DIRE = 3, LANE_TOP = 1, LANE_MID = 2, LANE_BOT = 3,
 	GAMEMODE_1V1MID = 21, GAMEMODE_MO = 11, BOT_MODE_DESIRE_NONE = 0, BOT_MODE_DESIRE_VERYLOW = 0.1,
 	BOT_MODE_DESIRE_HIGH = 0.75, BOT_MODE_DESIRE_VERYHIGH = 0.9 } ) do API[k] = v end
-const( "BOT_MODE_NONE BOT_MODE_RETREAT BOT_MODE_LANING DAMAGE_TYPE_PHYSICAL DAMAGE_TYPE_MAGICAL UNIT_LIST_ENEMY_HEROES" )
+const( "BOT_MODE_NONE BOT_MODE_RETREAT BOT_MODE_LANING DAMAGE_TYPE_PHYSICAL DAMAGE_TYPE_MAGICAL UNIT_LIST_ENEMY_HEROES UNIT_LIST_ALLIED_CREEPS UNIT_LIST_ENEMY_CREEPS TOWER_MID_1" )
 const( "COURIER_STATE_DEAD COURIER_STATE_AT_BASE COURIER_STATE_IDLE COURIER_STATE_RETURNING_TO_BASE COURIER_STATE_MOVING" )
 const( "COURIER_ACTION_RETURN_STASH_ITEMS COURIER_ACTION_TAKE_AND_TRANSFER_ITEMS COURIER_ACTION_SECRET_SHOP COURIER_ACTION_TRANSFER_ITEMS" )
 const( "PURCHASE_ITEM_SUCCESS PURCHASE_ITEM_INVALID_ITEM_NAME PURCHASE_ITEM_DISALLOWED_ITEM PURCHASE_ITEM_INSUFFICIENT_GOLD" )
@@ -31,7 +31,20 @@ function API.SelectHero( id, hero ) M.taken[id] = hero end
 function API.RandomInt( a, b ) return math.random( a, b ) end
 function API.GetUnitToUnitDistance( a, b ) return dist( a.pos, b.pos ) end
 function API.GetUnitToLocationDistance( a, l ) return dist( a.pos, l ) end
-function API.GetUnitList() local r = {} for _, u in ipairs( M.units ) do if u.hero and u.team == 3 and u.hp > 0 then r[#r + 1] = u end end return r end
+function API.GetUnitList( list )
+	local r, own = {}, list == "UNIT_LIST_ALLIED_CREEPS"
+	for _, u in ipairs( M.units ) do
+		if u.hp > 0 and ( u.team == API.GetTeam() ) == own and u[list == "UNIT_LIST_ENEMY_HEROES" and "hero" or "creep"] then r[#r + 1] = u end
+	end
+	return r
+end
+-- Башня мида: юнит с полем mid. Разрушенную игра не отдаёт.
+function API.GetTower( team, which )
+	if which ~= "TOWER_MID_1" and which ~= 3 then error( "не та башня", 2 ) end
+	for _, u in ipairs( M.units ) do if u.mid and u.team == team and u.hp > 0 then return u end end
+end
+M.deaths = {}
+function API.GetHeroDeaths( id ) return M.deaths[id] or 0 end
 function API.GetLaneFrontLocation( _, _, delta ) return { x = delta, y = 0, z = 0 } end
 API.COSTS = nil
 M.recipes = {
@@ -75,7 +88,9 @@ local function getter( name, field ) Unit[name] = function( self ) return self[f
 getter( "GetHealth", "hp" ) getter( "GetMaxHealth", "maxhp" ) getter( "GetMana", "mana" ) getter( "GetMaxMana", "maxmana" )
 getter( "GetAttackDamage", "dmg" ) getter( "GetAttackRange", "range" ) getter( "GetLocation", "pos" ) getter( "GetGold", "gold" )
 getter( "GetAttackTarget", "target" ) getter( "GetPlayerID", "player" )
-for name, value in pairs( { IsNull = false, CanBeSeen = true, IsInvulnerable = false, IsAttackImmune = false, IsMagicImmune = false,
+function Unit:CanBeSeen() return not self.hidden end
+function Unit:IsInvulnerable() return self.glyph == true end
+for name, value in pairs( { IsNull = false, IsAttackImmune = false, IsMagicImmune = false,
 	IsIllusion = false, IsChanneling = false, IsUsingAbility = false, IsCastingAbility = false, IsSilenced = false, IsStunned = false,
 	IsHexed = false, IsInvisible = false, GetHealthRegen = 2, GetAttackPoint = 0.17, GetAttackProjectileSpeed = 3000,
 	GetBaseDamageVariance = 3, GetAssignedLane = 2 } ) do Unit[name] = function() return value end end
@@ -170,7 +185,8 @@ function M.Load( file )
 	local env, loaded = {}, {}
 	setmetatable( env, { __index = function( _, key )
 		local v = LUA[key]
-		if v == nil then v = API[key] end
+		if v == nil and not ( M.missing ~= nil and M.missing[key] ) then v = API[key] end
+		if v == nil and M.missing ~= nil and M.missing[key] then return nil end
 		if v == nil then error( "неизвестное имя " .. tostring( key ), 2 ) end
 		return v
 	end } )
@@ -181,6 +197,7 @@ function M.Load( file )
 			if M.brain ~= nil then loaded[path].UseBrain = M.brain end
 			if M.duel ~= nil then loaded[path].UseDuelBrain = M.duel end
 		end
+		if path:match( "/duel_weights$" ) and M.weights ~= nil then return M.weights end
 		if loaded[path] == nil then loaded[path] = setfenv( assert( loadfile( path .. ".lua" ) ), env )() end
 		return loaded[path]
 	end
@@ -189,6 +206,7 @@ function M.Load( file )
 end
 function M.Reset()
 	M.now, M.units, M.taken, M.log, M.mode, M.team = 100, {}, {}, {}, 1, 2
+	M.deaths = {}
 	M.human, M.banned, M.aoe, M.courierState = nil, nil, nil, "COURIER_STATE_AT_BASE"
 	M.bot = M.NewUnit( { hero = true, team = 2, player = 0, hp = 600, range = 550, dmg = 45, pos = { x = -500, y = 0, z = 0 } } )
 	M.courier = M.NewUnit( { team = 2, player = 0, pos = { x = -6600, y = -6300, z = 0 } } )

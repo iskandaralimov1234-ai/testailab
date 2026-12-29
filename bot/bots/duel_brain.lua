@@ -1,11 +1,16 @@
 -- Вторая обученная сеть: движение в дуэли на миде.
--- Отвечает, что делать сейчас: 0 назад, 1 стоять, 2 вперёд, 3 бить героя, 4 шрапнель, 5 ульта.
--- Входы должны совпадать с функцией sense в train/duel.js.
+-- Отвечает, что делать сейчас: 0 назад, 1 стоять, 2 вперёд, 3 бить героя, 4 шрапнель, 5 ульта, 6 бить башню.
+-- Сеть бывает двух видов, вид узнаём по числу входов в duel_weights.lua:
+--   27: старая, учёба в train/duel.js, башню не бьёт и к ней не подходит;
+--   35: правила мида 1 на 1, учёба в train/mid_fast.py, видит башни, счёт смертей и время.
+-- Входы должны совпадать с функцией sense в этих файлах.
 local U = require( GetScriptDirectory() .. "/util" )
 local W = require( GetScriptDirectory() .. "/duel_weights" )
 
 local D = {}
 local I, H, M, w = W.inputs, W.hidden, W.modes, W.weights
+D.Towers = I == 35 -- сеть сама решает, когда подойти к башне и бить её
+local MATCH, TOWER_RANGE = 600, 700
 
 local function clamp( v, lo, hi ) return math.max( lo, math.min( hi, v ) ) end
 
@@ -19,7 +24,7 @@ function D.Forward( f )
 	end
 	local best, top = 0, -math.huge
 	for m = 1, M do
-		-- Недоступную способность выбрать нельзя: её вход ( 21 шрапнель, 22 ульта ) равен нулю.
+		-- Недоступное выбрать нельзя: его вход ( 21 шрапнель, 22 ульта, 23 башня ) равен нулю.
 		if m <= 4 or f[16 + m] > 0 then
 			local p = ( I + 1 ) * H + ( m - 1 ) * ( H + 1 )
 			local s = w[p + H + 1]
@@ -67,6 +72,49 @@ function D.Cast( bot, mode, foe )
 	bot:Action_UseAbilityOnLocation( ability, location )
 	U.RememberShrapnel( bot, ability, location )
 	return true
+end
+
+-- Первая башня мида. Чужую в тумане игра не показывает, поэтому помним, сколько здоровья видели в последний раз.
+-- Пока башню ни разу не видели, считаем её целой.
+local towerSeen = {}
+local function TowerHealth( team )
+	local tower = U.MidTower( team )
+	if tower == nil then return 0 end
+	if tower:CanBeSeen() then towerSeen[team] = tower:IsAlive() and U.HP( tower ) or 0 end
+	return towerSeen[team] or 1
+end
+
+-- Чужая башня, которую можно бить прямо сейчас, не сходя с места. Под глифом она неуязвима.
+function D.Tower( bot )
+	local tower = U.MidTower( GetOpposingTeam() )
+	if U.CanAttack( tower ) and GetUnitToUnitDistance( bot, tower ) <= bot:GetAttackRange() then return tower end
+end
+
+-- list: все крипы, которых видит команда; если игра такого списка не даёт, считаем тех, кто рядом с ботом.
+local function CreepsNear( tower, list, near )
+	local count = 0
+	if tower ~= nil then
+		for _, creep in ipairs( list ~= nil and GetUnitList( list ) or near ) do
+			if U.IsValid( creep ) and GetUnitToUnitDistance( creep, tower ) < TOWER_RANGE then count = count + 1 end
+		end
+	end
+	return math.min( 5, count ) / 5
+end
+
+-- Входы 28-35: только у сети, которая играет по правилам мида 1 на 1.
+local rival = nil -- кого видели на миде последним, его смерти и считаем
+local function SenseMatch( bot, foe, f, enemyCreeps, allyCreeps )
+	if foe ~= nil then rival = foe:GetPlayerID() end
+	local theirs, ours = GetOpposingTeam(), GetTeam()
+	f[28] = f[23]
+	f[23] = D.Tower( bot ) ~= nil and 1 or 0
+	f[29], f[30] = TowerHealth( theirs ), TowerHealth( ours )
+	-- В учёбе бой кончается на второй смерти, поэтому больше одной сеть не знает.
+	f[31] = rival ~= nil and math.min( 1, GetHeroDeaths( rival ) ) or 0
+	f[32] = math.min( 1, GetHeroDeaths( bot:GetPlayerID() ) )
+	f[33] = clamp( DotaTime() / MATCH, 0, 1 )
+	f[34] = CreepsNear( U.MidTower( theirs ), UNIT_LIST_ALLIED_CREEPS, allyCreeps )
+	f[35] = CreepsNear( U.MidTower( ours ), UNIT_LIST_ENEMY_CREEPS, enemyCreeps )
 end
 
 function D.Sense( bot, enemyCreeps, allyCreeps )
@@ -139,6 +187,7 @@ function D.Sense( bot, enemyCreeps, allyCreeps )
 		f[26] = math.min( 2, damage / math.max( 1, foe:GetHealth() ) ) / 2
 	end
 	f[27] = shrapnel ~= nil and shrapnel:GetLevel() / 4 or 0
+	if D.Towers then SenseMatch( bot, foe, f, enemyCreeps, allyCreeps ) end
 	return f, foe
 end
 

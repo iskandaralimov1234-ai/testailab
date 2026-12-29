@@ -9,14 +9,14 @@ function test(name, brain, want, foe, seed = 4e9, n = 500) {
   const s = [0, 0, 0, 0, 0, 0, 0, 0];
   for (let i = 0, k = 0; k < n; i++) {
     game.reset(seed + i, want === 'mirror');
-    if (want !== 'mirror' && !!game.heroes[1].hunter !== (want === 'hunter')) continue;
+    if (want === 'human' ? !game.heroes[1].human : want !== 'mirror' && !!game.heroes[1].hunter !== (want === 'hunter')) continue;
     k++; game.play(brain, foe);
     const p = points(game), h = game.heroes[0];
     [p, p > points(game, 1) ? 100 : 0, h.last, h.kills * 100, h.deaths * 100, h.dealt * 100, h.rains, h.ults].forEach((x, j) => { s[j] += x / n; });
   }
   console.log(`  ${name.padEnd(22)} счёт ${s[0].toFixed(2).padStart(6)}  побед ${s[1].toFixed(0).padStart(3)}%  добил ${s[2].toFixed(1)}  на 100 игр: убийств ${s[3].toFixed(1)}, смертей ${s[4].toFixed(1)}  нанёс ${s[5].toFixed(0)}%  шрапнель ${s[6].toFixed(1)} ульта ${s[7].toFixed(2)}`);
 }
-for (const [title, want] of [['Охотники (прыжок, стан)', 'hunter'], ['Стрелки и маги', 'other']]) {
+for (const [title, want] of [['Сильный игрок', 'human'], ['Охотники (прыжок, стан)', 'hunter'], ['Стрелки и маги', 'other']]) {
   console.log(title);
   test('правила', ruleBrain(exactCreep(0)), want, styles);
   brains.forEach((b, i) => test(files[i], b, want, styles));
@@ -32,10 +32,10 @@ if (brains.length > 1) {
   const [one, two] = brains;
   console.log(`Разница счёта: ${files[1]} против ${files[0]}`);
   const run = (seed, a, b, mirror, side) => { game.reset(seed, mirror).play(a, b); return points(game, side); };
-  for (const want of [true, false]) {
+  for (const want of ['human', true, false]) {
     let seed = 5e8;
-    paired(want ? 'против охотников' : 'против стрелков и магов', 600, () => {
-      do game.reset(++seed); while (!!game.heroes[1].hunter !== want);
+    paired(want === 'human' ? 'против сильного игрока' : want ? 'против охотников' : 'против стрелков и магов', 600, () => {
+      do game.reset(++seed); while (want === 'human' ? !game.heroes[1].human : !!game.heroes[1].hunter !== want);
       return run(seed, two, styles, false, 0) - run(seed, one, styles, false, 0);
     });
   }

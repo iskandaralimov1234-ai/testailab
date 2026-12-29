@@ -16,6 +16,8 @@ const ULT = { mana: 175, cool: 20, damage: 300, point: 2, speed: 2500 };
 const HEADSHOT = { chance: 0.4, damage: [0, 20, 50, 80, 110], time: [0, 0.2, 0.3, 0.4, 0.5] };
 const AIM = [0, 160, 240, 320, 400];
 const MAGIC = 0.75;
+// Сам Sniper: здоровье, урон и броня из силы и ловкости, как в игре (heroes.json оттуда же). Предметы: h.base и h.D0.
+const SNIPER = { str: 19, strGain: 2, agi: 27, agiGain: 3.2, attack: 16 };
 // Порядок прокачки: h меткий выстрел, s шрапнель, t дальность, u ульта. Последний стоит в bots/settings.lua, он чаще других.
 const BUILDS = ['hshthuhttt', 'shshsushht', 'hsstsushhh'];
 for (const b of BUILDS) for (const c of 'hst') if (b.split(c).length > 5) throw new Error(`в прокачке ${b} больше четырёх уровней ${c}`);
@@ -93,6 +95,7 @@ class Duel {
     this.age = r() < 0.35 ? 0 : u(0, 330); // бой может начаться и позже, когда уже есть ульта
     // Охотник прыгает вплотную, оглушает и замедляет. Остальные стреляют и бьют заклинанием.
     const hunter = !mirror && r() < 0.6;
+    const human = !mirror && r() < 0.5; // играет как сильный человек
     const hero = (side, sniper) => {
       const h = {
         side, dir: side ? -1 : 1, x: side ? 900 : -900, base: u(560, 760), hp: 0, max: 0, D0: sniper ? u(42, 54) : u(48, 66), D: 0, spread: 3,
@@ -103,7 +106,7 @@ class Duel {
         sniper, level: 0, mana: 0, manaMax: 0, charges: SHRAPNEL.charges, refill: 0, ultReady: 0, cast: null, lastZone: -9,
         build: BUILDS[build >= 0 ? build : r() < 0.6 ? 2 : Math.floor(r() * BUILDS.length)], sh: 0, hs: 0, ult: 0, reach: u(540, 600),
         v: 0, slow: 0, slowTo: -1, stunTo: -1, hunt: -1, jumpReady: u(30, 70), stunReady: 0,
-        flask: 1, healTo: -1, rains: 0, ults: 0, last: 0, deny: 0, kills: 0, deaths: 0, dealt: 0, lost: 0,
+        slips: 0, slipTo: -1, slip: 1, fear: 0.28, flask: 1, healTo: -1, rains: 0, ults: 0, low: 1, last: 0, deny: 0, kills: 0, deaths: 0, dealt: 0, lost: 0,
       };
       if (hunter && !sniper) Object.assign(h, {
         hunter: true, base: u(640, 860), D0: u(54, 72), range: r() < 0.8 ? 150 : u(300, 500), move: u(295, 340), armor: u(0.62, 0.78),
@@ -111,6 +114,10 @@ class Duel {
         jumpReady: u(15, 45), nuke: u(110, 230), reload: u(1.0, 1.4),
         slowPower: u(0.15, 0.5), nerve: u(0.3, 0.55), brave: u(250, 750),
       });
+      if (human && !sniper) {
+        h.human = true; h.base *= 1.08; h.D0 *= 1.05; h.nuke = Math.max(h.nuke, u(120, 210)); h.nukeCool = u(6, 11);
+        if (hunter) Object.assign(h, { jump: r() < 0.85 ? u(800, 1200) : 0, jumpReady: u(5, 25), jumpCool: u(7, 12), stunCool: u(7, 11), nerve: u(0.35, 0.5), brave: u(300, 600) });
+      }
       h.max = h.hp = h.base; h.D = h.D0; this.grow(h); h.mana = h.manaMax;
       h.view = new View(this, h);
       return h;
@@ -118,15 +125,21 @@ class Duel {
     this.heroes = [hero(0, true), hero(1, mirror)];
     // Характер соперника на правилах.
     this.style = { dodge: r() < 0.85, greedy: r(), gap: u(-150, 250), scared: u(0, 350), miss: u(0, 0.5) };
+    if (human) Object.assign(this.style, { dodge: true, greedy: u(0.5, 1), gap: u(-80, 120), scared: u(100, 300), miss: u(0, 0.1) });
     return this;
   }
 
   // Рост с уровнями.
   grow(h) {
     const T = this.age + this.t, k = 1 + T / 400, was = h.max;
-    h.max = h.base * k; if (h.hp > 0) h.hp = Math.min(h.max, h.hp + h.max - was); h.D = h.D0 * k;
+    if (h.sniper) {
+      h.level = Math.min(10, 1 + Math.floor(T / 55));
+      const agi = SNIPER.agi + SNIPER.agiGain * (h.level - 1), armor = agi / 6;
+      h.max = 150 + (h.base - 560) * 0.75 + 22 * (SNIPER.str + SNIPER.strGain * (h.level - 1)); // 150-300 сверх силы: своё и предметы
+      h.D = SNIPER.attack + agi + (h.D0 - 42) * k; h.armor = 1 - 0.06 * armor / (1 + 0.06 * armor);
+    } else { h.max = h.base * k; h.D = h.D0 * k; }
+    if (h.hp > 0) h.hp = Math.min(h.max, h.hp + h.max - was);
     if (!h.sniper) return;
-    h.level = Math.min(10, 1 + Math.floor(T / 55));
     const learned = h.build.slice(0, h.level), count = (c) => learned.split(c).length - 1, full = h.manaMax;
     h.sh = count('s'); h.hs = count('h'); h.ult = count('u'); h.range = h.reach + AIM[count('t')];
     h.manaMax = 255 + 31 * (h.level - 1); h.mana += h.manaMax - full;
@@ -172,6 +185,38 @@ class Duel {
     }
   }
 
+  // Бой с раненым: у обоих уже есть ульта, стоят ближе, у одного мало здоровья. side: кто ранен.
+  wound(side) {
+    this.age = this.u(280, 330);
+    for (const h of this.heroes) {
+      this.grow(h); h.hp = h.max; h.mana = h.manaMax; h.x = -h.dir * this.u(200, 700);
+    }
+    const h = this.heroes[side];
+    h.hp = h.max * this.u(0.08, 0.5); h.flask = this.r() < 0.5 ? 1 : 0;
+    return this;
+  }
+
+  // Поздний бой: ульта уже есть или вот-вот появится.
+  late() {
+    this.age = this.u(240, 420);
+    for (const h of this.heroes) { this.grow(h); h.hp = h.max; h.mana = h.manaMax; }
+    return this;
+  }
+
+  // Стычка: у обоих есть ульта, стоят ближе, здоровье у обоих неполное.
+  clash() {
+    this.wound(0);
+    for (const h of this.heroes) { h.hp = h.max * this.u(0.3, 0.75); h.flask = this.r() < 0.5 ? 1 : 0; }
+    return this;
+  }
+
+  // Герой ошибается, как человек: slips раз в секунду на 2-5 секунд забывает отойти, и убегает позже обычного.
+  sloppy(side, slips) {
+    const h = this.heroes[side];
+    h.slips = slips; h.fear = this.u(0.08, 0.28);
+    return this;
+  }
+
   spawn() {
     this.wave++;
     for (let s = 0; s < 2; s++) for (let k = 0; k < 4; k++) {
@@ -207,7 +252,7 @@ class Duel {
 
   harm(hero, amount, by) {
     if (hero.hp <= 0) return;
-    hero.hp -= amount; hero.lost += amount / hero.max;
+    hero.hp -= amount; hero.lost += amount / hero.max; hero.low = Math.min(hero.low, Math.max(0, hero.hp) / hero.max); // low: до чего довели
     if (by) { by.dealt += amount / hero.max; hero.hurt = this.t; }
     if (hero.hp <= 0) {
       hero.hp = 0; hero.deaths++; hero.dead = this.t + 12 + this.t / 20; hero.aim = -1; hero.cast = null; hero.flee = false;
@@ -300,7 +345,9 @@ class Duel {
   act(me, brain) {
     if (me.hp <= 0 || me.aim !== -1 || me.cast || this.t < me.stunTo) return;
     const foe = this.heroes[1 - me.side];
-    if (me.hp < me.max * 0.28 && this.t >= me.hunt) me.flee = true;
+    if (me.slips && this.t >= me.slipTo && this.r() < me.slips * THINK * DT) { me.slipTo = this.t + this.u(2, 5); me.slip = this.r() < 0.5 ? 1 : 2; }
+    const slip = this.t < me.slipTo;
+    if (me.hp < me.max * me.fear && this.t >= me.hunt && !slip) me.flee = true;
     if (me.flee) {
       me.mode = 0;
       // Отступлением управляют правила: замедлить погоню.
@@ -308,7 +355,9 @@ class Duel {
       return;
     }
     if (me.x * me.dir < -2300) { me.mode = 2; return; } // идём на линию
-    const mode = (me.mode = brain.mode(this, me));
+    let mode = brain.mode(this, me);
+    if (slip && mode < me.slip) mode = me.slip; // вместо отхода стоит или лезет вперёд
+    me.mode = mode;
     if (mode >= 4) { this.cast(me, mode, foe); return; }
     const ready = this.t >= me.ready, inRange = foe.hp > 0 && Math.abs(foe.x - me.x) <= me.range;
     if (mode === 3) {
@@ -407,14 +456,16 @@ class Duel {
   }
 
   play(a, b) {
-    for (let tick = 0; this.t < GAME; tick++) {
-      if (this.t >= this.wave * 30) this.spawn();
-      if (tick % 150 === 0) for (const h of this.heroes) this.grow(h);
-      if (tick % THINK === 0) { this.act(this.heroes[0], a); this.act(this.heroes[1], b); }
-      this.t += DT;
-      this.creeps(); this.rain(); this.hero(this.heroes[0]); this.hero(this.heroes[1]);
-    }
+    for (let tick = 0; this.t < GAME; tick++) this.step(tick, a, b);
     return this;
+  }
+
+  step(tick, a, b) {
+    if (this.t >= this.wave * 30) this.spawn();
+    if (tick % 150 === 0) for (const h of this.heroes) this.grow(h);
+    if (tick % THINK === 0) { this.act(this.heroes[0], a); this.act(this.heroes[1], b); }
+    this.t += DT;
+    this.creeps(); this.rain(); this.hero(this.heroes[0]); this.hero(this.heroes[1]);
   }
 }
 
@@ -459,6 +510,11 @@ function ruleBrain(creep, useStyle) {
         if (g.t >= me.hunt && !tower && me.hp > me.max * me.nerve && ((ready && dist < reach) || (weak && dist < 1300)) && g.r() < 0.25) me.hunt = g.t + 7;
         if (tower || me.hp < me.max * 0.25) me.hunt = -1;
         if (g.t < me.hunt) return 3;
+      }
+      if (me.human && foe.hp > 0) {
+        const near = dist <= me.range, hit = foe.D * me.armor, threat = hit * 2 + (foe.ult && g.t >= foe.ultReady && foe.mana >= ULT.mana ? ULT.damage * MAGIC : 0);
+        if (me.hp < threat && dist < foe.range + 300) return 0;                                       // отходит, пока его не убили
+        if (near && (foe.cast || foe.aim !== -1 || me.hp / me.max > foe.hp / foe.max + 0.15)) return 3; // бьёт, пока Sniper занят или слабее
       }
       if (TOWER - x < 900 - (st ? st.greedy * 150 : 0)) return 0;
       if (dist < (st ? st.scared : Math.min(foe.range + 150, 450)) && me.hp / me.max < foe.hp / foe.max + 0.2) return 0;
@@ -517,4 +573,10 @@ function points(g, side = 0) {
   return s;
 }
 
-module.exports = { Duel, OLD, BUILDS, size, ruleBrain, netBrain, exactCreep, forward, points, DUEL_SIZE, INPUTS, HIDDEN, MODES };
+// Кто победил: у кого больше убийств, при равенстве у кого больше очков. 1, если победила сторона side.
+function beats(g, side) {
+  const d = g.heroes[side].kills - g.heroes[1 - side].kills;
+  return d ? d > 0 : points(g, side) > points(g, 1 - side);
+}
+
+module.exports = { beats, Duel, OLD, BUILDS, size, ruleBrain, netBrain, exactCreep, forward, points, DUEL_SIZE, INPUTS, HIDDEN, MODES, DT, GAME, TOWER };

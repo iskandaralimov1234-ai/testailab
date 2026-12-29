@@ -14,6 +14,12 @@ function U.EnemyFountain()
 	return FOUNTAIN[GetOpposingTeam()]
 end
 
+-- Первая башня мида этой команды. Если игра не знает имени константы, берём её номер.
+function U.MidTower( team )
+	local tower = GetTower( team, TOWER_MID_1 or 3 )
+	if tower ~= nil and not tower:IsNull() then return tower end
+end
+
 function U.IsValid( unit )
 	return unit ~= nil and not unit:IsNull() and unit:CanBeSeen() and unit:IsAlive()
 end

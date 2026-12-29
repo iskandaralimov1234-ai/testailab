@@ -17,7 +17,9 @@ function GetDesire()
 	if hp >= S.ReturnHealth then healing = false end
 	if healing then return 0.95 end
 
-	if bot:WasRecentlyDamagedByTower( 1.0 ) and hp < 0.8 then return BOT_MODE_DESIRE_VERYHIGH end
+	-- Сеть, которая училась бить башню, сама решает, терпеть ли её выстрелы.
+	local brave = bot.duelTowers and bot.duelTime ~= nil and GameTime() - bot.duelTime < 0.5
+	if not brave and bot:WasRecentlyDamagedByTower( 1.0 ) and hp < 0.8 then return BOT_MODE_DESIRE_VERYHIGH end
 
 	local enemies = #U.Heroes( bot, 1200, true )
 	local allies = #U.Heroes( bot, 1200, false )

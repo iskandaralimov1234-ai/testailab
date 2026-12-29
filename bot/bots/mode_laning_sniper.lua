@@ -80,13 +80,23 @@ local function InRange( unit, extra )
 	return GetUnitToUnitDistance( bot, unit ) <= bot:GetAttackRange() + ( extra or 0 )
 end
 
+-- Рядом ли первая башня мида, своя или чужая: дальше сеть линию не знает, туда бота ведут правила.
+local function OnLane()
+	for _, team in ipairs( { GetTeam(), GetOpposingTeam() } ) do
+		local tower = U.MidTower( team )
+		if tower ~= nil and GetUnitToUnitDistance( bot, tower ) < 1600 then return true end
+	end
+	return false
+end
+
 -- Движение и дуэль решает сеть. Возвращает true, если действие выбрано.
 local nextDuel, castUntil, mode, foe = 0, 0, 1, nil
 local function DuelThink( here, home, enemyCreeps, allyCreeps )
-	-- Сеть училась только на миде и только рядом с крипами.
+	-- Сеть училась только на миде и только рядом с крипами. Та, что бьёт башню, решает и без крипов, но между первыми башнями.
 	if DuelBrain == nil or bot:GetAssignedLane() ~= LANE_MID then return false end
-	if #enemyCreeps + #allyCreeps == 0 then return false end
+	if #enemyCreeps + #allyCreeps == 0 and not ( DuelBrain.Towers and OnLane() ) then return false end
 	bot.duelTime = GameTime() -- пока дуэлью управляет сеть, правила способностей молчат
+	bot.duelTowers = DuelBrain.Towers -- и правило «ударила башня, уходи» тоже
 	if IsSwinging() or GameTime() < castUntil then return true end
 
 	if GameTime() >= nextDuel then
@@ -94,7 +104,7 @@ local function DuelThink( here, home, enemyCreeps, allyCreeps )
 		local senses
 		senses, foe = DuelBrain.Sense( bot, enemyCreeps, allyCreeps )
 		mode = DuelBrain.Forward( senses )
-		if mode >= 4 then
+		if mode == 4 or mode == 5 then
 			local cast = DuelBrain.Cast( bot, mode, foe )
 			mode = 1
 			if cast then
@@ -105,6 +115,11 @@ local function DuelThink( here, home, enemyCreeps, allyCreeps )
 	end
 
 	local ready = U.AttackCooldown( bot ) <= 0
+	if mode == 6 then -- стоит и бьёт башню
+		local tower = DuelBrain.Tower( bot )
+		if ready and tower ~= nil then Attack( tower ) end
+		return true
+	end
 	if mode == 3 and U.CanAttack( foe ) then
 		if InRange( foe ) then
 			if ready then Attack( foe ) end
@@ -138,11 +153,14 @@ function Think()
 	local allyCreeps = bot:GetNearbyLaneCreeps( 1200, false ) or {}
 
 	-- 1. Безопасность: не стоим под вражеской башней и не подпускаем врага вплотную.
+	-- Сеть, которая училась бить башню, решает сама, когда к ней подойти.
+	local dueled = DuelBrain ~= nil and DuelBrain.Towers
+	if dueled and DuelThink( here, home, enemyCreeps, allyCreeps ) then return end
 	if U.IsValid( tower ) and GetUnitToUnitDistance( bot, tower ) < TOWER_RANGE then
 		swingTarget = nil
 		return MoveTo( U.Towards( here, home, 500 ) )
 	end
-	if DuelThink( here, home, enemyCreeps, allyCreeps ) then return end
+	if not dueled and DuelThink( here, home, enemyCreeps, allyCreeps ) then return end
 	local closest = heroes[1]
 	if closest ~= nil and GetUnitToUnitDistance( bot, closest ) < math.min( closest:GetAttackRange() + 150, 450 )
 		and U.HP( bot ) < U.HP( closest ) + 0.2 then

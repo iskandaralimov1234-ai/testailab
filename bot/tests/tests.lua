@@ -3,6 +3,10 @@ local T = {}
 local function eq( got, want, what ) if got ~= want then error( what .. ": ждали " .. tostring( want ) .. ", получили " .. tostring( got ), 2 ) end end
 local function last( bot ) return bot.action and bot.action[1] end
 local function enemy( t ) t.hero, t.team = true, 3 return M.NewUnit( t ) end
+-- Подставные веса, чтобы проверять код для старой сети ( 27 входов ) и для сети, которая бьёт башню ( 35 ), какая бы ни стояла в боте.
+local function weights( inputs, modes ) local w = {} for i = 1, inputs + 1 + 2 * modes do w[i] = 0 end return { inputs = inputs, hidden = 1, modes = modes, weights = w } end
+local OLD, MATCH = weights( 27, 6 ), weights( 35, 7 )
+local function duel( script ) return script.require( BOTS_DIR .. "/duel_brain" ) end
 local function ability( bot, name, t ) local a = M.NewAbility( name, t ) table.insert( bot.abilities, a ) return a end
 
 T["выбор героев: Sniper один, повторов нет, линия мид"] = function()
@@ -23,6 +27,20 @@ T["выбор героев: Sniper один, повторов нет, линия
 	eq( #lanes, 5, "линий" ) eq( lanes[2], 2, "линия Sniper" )
 	M.mode = 21
 	eq( scripts[2].UpdateLaneAssignments()[1], 2, "линия в 1 на 1" )
+end
+
+T["1 на 1: берёт Sniper, даже если он есть у соперника, но не зависает при отказе"] = function()
+	local function Pick( refuse )
+		M.Reset() M.mode = 21 M.taken[5] = "npc_dota_hero_sniper"
+		local script = M.Load( "hero_selection" )
+		local real = M.API.SelectHero
+		if refuse then M.API.SelectHero = function( id, hero ) if hero ~= "npc_dota_hero_sniper" then real( id, hero ) end end end
+		for _ = 1, 100 do M.now = M.now + 0.2 script.Think() end
+		M.API.SelectHero = real
+		return M.taken[0]
+	end
+	eq( Pick( false ), "npc_dota_hero_sniper", "зеркало" )
+	local other = Pick( true ) assert( other ~= nil and other ~= "npc_dota_hero_sniper", "герой не выбран" )
 end
 
 T["отступление: уходит при низком здоровье и не возвращается раньше времени"] = function()
@@ -231,7 +249,8 @@ T["сеть движения в Lua отвечает так же, как при 
 	end
 end
 
-T["сеть движения видит то же, что и в обучении"] = function()
+T["старая сеть движения видит то же, что и в обучении"] = function()
+	M.weights = OLD
 	local bot = M.Reset()
 	bot.pos = { x = -6619 + 2000, y = -6336, z = 0 }
 	local brain = M.Load( "mode_laning_sniper" ).require( BOTS_DIR .. "/duel_brain" )
@@ -272,9 +291,11 @@ T["сеть применяет способности, а правила ей н
 	bot.action = nil M.now = M.now + 5 rules.AbilityUsageThink() eq( last( bot ), "Action_UseAbilityOnEntity", "правила" )
 end
 
-T["сеть движения: под башню не лезет, шаги понятны игре"] = function()
+T["старая сеть движения: под башню не лезет, шаги понятны игре"] = function()
+	M.weights = OLD
 	local bot = M.Reset()
 	local s = M.Load( "mode_laning_sniper" )
+	duel( s ).Forward = function() return 2 end
 	M.NewUnit{ creep = true, team = 3, pos = { x = 0, y = 0 } }
 	M.NewUnit{ creep = true, team = 2, pos = { x = -100, y = 0 } }
 	enemy{ pos = { x = 300, y = 0 }, range = 600 }
@@ -282,6 +303,82 @@ T["сеть движения: под башню не лезет, шаги пон
 	M.NewUnit{ tower = true, team = 3, pos = { x = bot.pos.x + 600, y = 0 } }
 	M.now = M.now + 3 s.Think()
 	eq( last( bot ), "Action_MoveToLocation", "отход" ) assert( bot.action[2].x < bot.pos.x )
+end
+
+-- Мид с двумя первыми башнями. Бот за Radiant, чужая башня в 500 от него.
+local function Mid()
+	M.weights = MATCH
+	local bot = M.Reset()
+	bot.pos = { x = 0, y = 0, z = 0 }
+	return bot, M.NewUnit{ tower = true, mid = true, team = 3, player = 5, hp = 900, maxhp = 1800, pos = { x = 500, y = 0 } },
+		M.NewUnit{ tower = true, mid = true, team = 2, hp = 1350, maxhp = 1800, pos = { x = -1400, y = 0 } }
+end
+
+T["башня: сеть видит её здоровье, смерти, время и крипов"] = function()
+	local bot, theirs, ours = Mid()
+	local brain = duel( M.Load( "mode_laning_sniper" ) )
+	local foe = enemy{ player = 5, pos = { x = 800, y = 0 } }
+	M.deaths[5], M.deaths[0], M.now, bot.mana = 1, 0, 150, 75
+	for i = 1, 3 do M.NewUnit{ creep = true, team = 2, pos = { x = 300 + i * 20, y = 0 } } end
+	M.NewUnit{ creep = true, team = 3, pos = { x = -1200, y = 0 } }
+	M.NewUnit{ creep = true, team = 3, pos = { x = 5000, y = 0 } } -- другая линия
+	local function See( want )
+		local f = brain.Sense( bot, bot:GetNearbyLaneCreeps( 1200, true ), bot:GetNearbyLaneCreeps( 1200, false ) )
+		eq( #f, 35, "входов" )
+		for i, v in pairs( want ) do assert( math.abs( f[i] - v ) < 1e-6, "вход " .. i .. ": " .. f[i] .. " вместо " .. v ) end
+	end
+	See{ [23] = 1, [28] = 0.25, [29] = 0.5, [30] = 0.75, [31] = 1, [32] = 0, [33] = 0.25, [34] = 0.6, [35] = 0.2 }
+	-- Башня ушла в туман: помним последнее. Соперник тоже не виден, но его смерти не забыты. Больше одной смерти и 10 минут сеть не знает.
+	theirs.hidden, theirs.hp, foe.pos, M.deaths[5], M.deaths[0], M.now = true, 100, { x = 9000, y = 0 }, 3, 2, 5000
+	See{ [23] = 0, [29] = 0.5, [31] = 1, [32] = 1, [33] = 1 }
+	theirs.hidden, theirs.glyph = false, true See{ [23] = 0, [29] = 100 / 1800 }
+	theirs.glyph, bot.pos = false, { x = -60, y = 0, z = 0 } See{ [23] = 0 }
+	theirs.hp = 0 See{ [23] = 0, [29] = 0, [34] = 0 }
+end
+
+T["башня: имена констант в игре могут отличаться"] = function()
+	local bot = Mid()
+	M.NewUnit{ creep = true, team = 2, pos = { x = 300, y = 0 } }
+	M.missing = { TOWER_MID_1 = true, UNIT_LIST_ALLIED_CREEPS = true, UNIT_LIST_ENEMY_CREEPS = true }
+	local f = duel( M.Load( "mode_laning_sniper" ) ).Sense( bot, {}, bot:GetNearbyLaneCreeps( 1200, false ) )
+	eq( f[23], 1, "башня" ) assert( math.abs( f[34] - 0.2 ) < 1e-6, "крипы у башни" )
+end
+
+T["башня: бьёт, когда сеть решила, и правила его не уводят"] = function()
+	local bot, theirs = Mid()
+	local script = M.Load( "mode_laning_sniper" )
+	local brain, retreat = duel( script ), M.Load( "mode_retreat_sniper" )
+	brain.Forward = function() return 6 end
+	-- Крипов рядом нет, но между башнями сеть решает и без них.
+	script.Think() eq( last( bot ), "Action_AttackUnit", "выстрел" ) eq( bot.action[2], theirs, "цель" )
+	-- Замах не сбивается, перезарядку стоит на месте, потом стреляет снова.
+	bot.action = nil M.now = M.now + 0.1 script.Think() eq( bot.action, nil, "сбит замах" )
+	bot.lastAttack = M.now + 90 M.now = M.now + 0.3 script.Think() eq( bot.action, nil, "перезарядка" )
+	M.now = M.now + 1.5 script.Think() eq( last( bot ), "Action_AttackUnit", "второй выстрел" )
+	-- Выстрел башни не прогоняет, пока решает сеть; мало здоровья прогоняет всегда.
+	bot.hurtByTower, bot.hp = true, 300 eq( retreat.GetDesire(), 0, "терпит" )
+	bot.hp = 100 eq( retreat.GetDesire(), 0.95, "мало здоровья" )
+	bot.hp = 450 for _ = 1, 3 do retreat.GetDesire() end
+	bot.hp = 600 retreat.GetDesire() bot.hp = 300 M.now = M.now + 5 eq( retreat.GetDesire(), 0.9, "сеть молчит, правило работает" )
+	-- Башня стала неуязвимой: не бьёт и не идёт к ней.
+	bot.action, theirs.glyph = nil, true M.now = M.now + 3 script.Think() eq( bot.action, nil, "глиф" )
+	-- Сеть велит отойти: отходит.
+	brain.Forward = function() return 0 end M.now = M.now + 1 script.Think()
+	eq( last( bot ), "Action_MoveToLocation", "отход" ) assert( bot.action[2].x < bot.pos.x )
+end
+
+T["башня: далеко от мида сеть молчит, недоступное не выбирает"] = function()
+	local bot = Mid()
+	local script = M.Load( "mode_laning_sniper" )
+	local brain = duel( script )
+	bot.pos = { x = -6000, y = -6000, z = 0 }
+	brain.Forward = function() error( "сеть не должна решать" ) end
+	script.Think() eq( last( bot ), "Action_MoveToLocation", "идёт на линию" )
+	local w = weights( 35, 7 ) w.weights[36 + 2 * 7] = 9 -- больше всего хочет бить башню
+	M.weights = w
+	local free, f = duel( M.Load( "mode_laning_sniper" ) ), {}
+	for i = 1, 35 do f[i] = 0 end
+	eq( free.Forward( f ), 0, "башня недоступна" ) f[23] = 1 eq( free.Forward( f ), 6, "башня доступна" )
 end
 
 T["симуляция линии: сеть лучше правил, правила лучше автоудара"] = function()
@@ -303,7 +400,7 @@ local names, failed = {}, 0
 for name in pairs( T ) do names[#names + 1] = name end
 table.sort( names )
 for _, name in ipairs( names ) do
-	M.brain, M.duel = nil, nil
+	M.brain, M.duel, M.weights, M.missing = nil, nil, nil, nil
 	local ok, err = xpcall( T[name], debug.traceback )
 	print( ( ok and "OK    " or "ОШИБКА " ) .. name )
 	if not ok then failed = failed + 1 print( err ) end

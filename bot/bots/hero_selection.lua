@@ -4,6 +4,10 @@ local S = require( GetScriptDirectory() .. "/settings" )
 local PICK_GAP = 1.0
 local nextPick = 3.0
 
+local function IsSolo()
+	return GetGameMode() == GAMEMODE_1V1MID or GetGameMode() == GAMEMODE_MO
+end
+
 local function IsTaken( hero )
 	for _, team in ipairs( { TEAM_RADIANT, TEAM_DIRE } ) do
 		for _, id in ipairs( GetTeamPlayers( team ) ) do
@@ -13,8 +17,14 @@ local function IsTaken( hero )
 	return false
 end
 
+-- В режиме 1 на 1 оба игрока могут взять одного героя. Если игра не разрешит, после пяти попыток берём другого.
+local tries = 0
 local function ChooseHero()
 	if not IsTaken( S.Hero ) then return S.Hero end
+	if IsSolo() and tries < 5 then
+		tries = tries + 1
+		return S.Hero
+	end
 	local start = RandomInt( 1, #S.Allies )
 	for i = 0, #S.Allies - 1 do
 		local hero = S.Allies[( start + i - 1 ) % #S.Allies + 1]
@@ -38,7 +48,7 @@ function UpdateLaneAssignments()
 	local free = { LANE_TOP, LANE_TOP, LANE_BOT, LANE_BOT, LANE_MID }
 	local lanes = {}
 	local players = GetTeamPlayers( GetTeam() )
-	local solo = GetGameMode() == GAMEMODE_1V1MID or GetGameMode() == GAMEMODE_MO
+	local solo = IsSolo()
 
 	for i = 1, 5 do
 		if solo or ( players[i] ~= nil and GetSelectedHeroName( players[i] ) == S.Hero ) then

@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Дерево отбора Sniper</title>
+<style>
+:root { color-scheme: dark; --page: #04060a; --ink: #eef3fb; --soft: #9aa7bb; --line: #2a3446; --win: #5b8def; --ring: #3f63c4; --arrow: #b9dcf2; --good: #8fdc9a; --bad: #ff9d8a; --gold: #f0c96a; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, sans-serif; }
+header { padding: 16px 20px 8px; display: flex; flex-wrap: wrap; gap: 6px 24px; align-items: baseline; }
+h1 { font-size: 20px; margin: 0; } p { margin: 0; color: var(--soft); } a { color: var(--arrow); }
+#scroll { overflow-x: auto; padding: 0 0 6px; } svg { display: block; }
+text { font: 12px system-ui, sans-serif; fill: var(--soft); text-anchor: middle; paint-order: stroke; stroke: var(--page); stroke-width: 6px; stroke-linejoin: round; } text.big { fill: var(--ink); font-weight: 600; } text.good { fill: var(--good); font-weight: 600; } text.bad { fill: var(--bad); } text.lane { text-anchor: start; }
+.edge { stroke: var(--arrow); stroke-width: 1.4; opacity: .38; } .edge.win { stroke-width: 3; opacity: 1; } .edge.wait { stroke-dasharray: 4 5; opacity: .5; }
+.node { cursor: pointer; } .node circle { fill: #1c2c4e; stroke: #33508f; stroke-width: 3; } .node.win circle { fill: var(--win); stroke: var(--ring); stroke-width: 4; } .node.mile circle { fill: var(--gold); stroke: #96752c; } .node.wait circle { fill: none; stroke: var(--arrow); stroke-dasharray: 5 5; }
+.node:focus { outline: none; } .node:focus circle, .node:hover circle, .node.on circle { stroke: #fff; }
+@media (prefers-reduced-motion: no-preference) { .node.wait circle { animation: turn 6s linear infinite; } @keyframes turn { to { stroke-dashoffset: -100; } } }
+#info { margin: 6px 20px 20px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; min-height: 92px; } #info b { color: var(--ink); } #info p + p { margin-top: 4px; }
+.key { display: inline-flex; align-items: center; gap: 6px; color: var(--soft); } .key i { width: 13px; height: 13px; border-radius: 50%; border: 2px solid; }
+</style>
+<header><h1>Дерево отбора Sniper</h1><p id="status">Загружаю…</p>
+  <span class="key"><i style="background:var(--win);border-color:var(--ring)"></i>победил, идёт дальше</span><span class="key"><i style="background:#1c2c4e;border-color:#33508f"></i>выбыл</span><span class="key"><i style="border-color:var(--arrow);border-style:dashed"></i>учится сейчас</span><a href="/">Смотреть матчи</a></header>
+<div id="scroll" tabindex="0" aria-label="Дерево отбора, прокручивается вбок"><svg id="tree" role="group"></svg></div>
+<div id="info" aria-live="polite"><p>Нажмите на любую точку, чтобы увидеть её настройки и результат.</p></div>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id), COL = 152, ROW = 104, TOP = 62, R = 18, LEFT = 60;
+const num = (v) => String(+(+v).toPrecision(3)).replace('.', ',');
+const PAY = ['крип', 'свой крип', 'смерть врага', 'вся башня', 'здоровье', 'победа', 'за скорость', 'за уровень'];
+const all = (s) => [...s.pay.map((v, i) => [PAY[i], v]), ['rate', s.rate], ['calm', s.calm], ['horizon', s.horizon]];
+function changed(now, was) { // что поменяли у этой копии: коротко
+  const a = all(now), b = all(was), out = [];
+  a.forEach(([n, v], i) => { const w = b[i][1]; if (Math.abs(v - w) < 1e-9) return; out.push(n === 'rate' ? (v > w ? 'учится быстрее' : 'учится осторожнее') : n === 'calm' ? (v > w ? 'больше пробует' : 'меньше пробует') : n === 'horizon' ? `вперёд на ${num(v)} с` : `${n} ${num(w)} → ${num(v)}`); });
+  return out.join(', ') || 'без изменений';
+}
+const make = (tag, at, parent, text) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in at) e.setAttribute(k, at[k]); if (text !== undefined) e.textContent = text; parent.append(e); return e; };
+let known = '', chosen = null;
+function draw(d) {
+  const svg = $('tree'), H = TOP + 3 * ROW + 74, miles = d.miles, first = miles.length, rounds = d.rounds, cols = first + rounds.length + 1, W = LEFT + cols * COL;
+  svg.replaceChildren(); svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const defs = make('defs', {}, svg); const m = make('marker', { id: 'tip', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 13, markerHeight: 13, markerUnits: 'userSpaceOnUse', orient: 'auto' }, defs); make('path', { d: 'M0 0L10 5L0 10z', fill: '#b9dcf2' }, m);
+  const edges = make('g', {}, svg), x = (c) => LEFT + c * COL, y = (k) => TOP + k * ROW;
+  const link = (a, b, kind) => { const dx = b[0] - a[0], dy = b[1] - a[1], n = Math.hypot(dx, dy); make('line', { x1: a[0] + dx / n * (R + 5), y1: a[1] + dy / n * (R + 5), x2: b[0] - dx / n * (R + 7), y2: b[1] - dy / n * (R + 7), class: 'edge ' + kind, 'marker-end': 'url(#tip)' }, edges); };
+  const node = (at, kind, name, lines, tell) => {
+    const g = make('g', { class: 'node ' + kind, tabindex: 0, role: 'button', 'aria-label': name }, svg); make('circle', { cx: at[0], cy: at[1], r: R }, g);
+    lines.forEach(([t, c], i) => make('text', { x: at[0], y: at[1] + R + 17 + i * 15, class: c || '' }, g, t));
+    const show = () => { svg.querySelectorAll('.on').forEach((e) => e.classList.remove('on')); g.classList.add('on'); chosen = name; const box = $('info'); box.replaceChildren(); for (const [b, t] of tell) { const p = document.createElement('p'), s = document.createElement('b'); s.textContent = b; p.append(s, ' ' + t); box.append(p); } };
+    g.onclick = show; g.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); show(); } }; if (chosen === name) show(); return at;
+  };
+  let last = null;
+  miles.forEach((p, i) => { const at = [x(i), y(i % 2 ? 1 : 2)]; if (last) link(last, at, 'win'); node(at, i === first - 1 ? 'mile' : 'win', 'Шаг ' + p.gen, [['шаг ' + p.gen, 'big'], ...p.short.map((t) => [t])], [['Шаг ' + p.gen + '.', p.text]]); last = at; });
+  rounds.forEach((r, i) => {
+    const c = first + i, was = r.setups[0], from = last; make('text', { x: x(c), y: 22, class: 'big' }, svg, 'круг ' + r.round);
+    r.setups.forEach((s, k) => {
+      const win = k === r.best, at = [x(c), y(k)], v = r.won[k], what = changed(s, was), short = what.length > 23 ? what.replace('смерть врага', 'смерть').replace('свой крип', 'денай') : what; link(from, at, win ? 'win' : '');
+      node(at, win ? 'win' : '', `Круг ${r.round}, копия ${k + 1}`, [[short], [(v > 0 ? '+' : v < 0 ? '−' : '') + num(Math.abs(v)), v > 0 ? 'good' : 'bad']], [
+        [`Круг ${r.round}, копия ${k + 1}${win ? ': победила' : ': выбыла'}.`, `Поменяли: ${what}.`],
+        ['Турнир:', `${v >= 0 ? 'выиграла' : 'проиграла'} на ${num(Math.abs(v))} матча из 100 больше, чем ${v >= 0 ? 'проиграла' : 'выиграла'}.`],
+        ['Её очки:', all(s).slice(0, s.pay.length).filter(([n, q]) => q).map(([n, q]) => `${n} ${num(q)}`).join(', ') + '.'],
+        ...(win ? [['Против себя до отбора:', `${Math.round(100 * r.base[0])} побед, ${Math.round(100 * r.base[1])} поражений из 100.`]] : [])]);
+      if (win) last = at;
+    });
+  });
+  const c = first + rounds.length; make('text', { x: x(c), y: 22, class: 'big' }, svg, 'круг ' + (rounds.length + 1));
+  for (let k = 0; k < 4; k++) { link(last, [x(c), y(k)], 'wait'); node([x(c), y(k)], 'wait', `Круг ${rounds.length + 1}, копия ${k + 1}`, [['учится'], []].slice(0, 1), [[`Круг ${rounds.length + 1}, копия ${k + 1}.`, 'Учится или играет в турнире. Настройки и итог появятся, когда круг закончится.']]); }
+}
+async function poll() {
+  try {
+    const r = await fetch('/tree.json'), d = await r.json(), mark = d.rounds.length + ':' + d.miles.length;
+    if (!r.ok) throw 0;
+    const n = d.rounds.length, b = n ? d.rounds[n - 1].base : null; $('status').textContent = n ? `Прошло кругов: ${n}. Последний победитель против себя до отбора: ${Math.round(100 * b[0])} побед, ${Math.round(100 * b[1])} поражений из 100.` : 'Отбор ещё не начался.';
+    if (mark !== known) { const s = $('scroll'), end = !known || s.scrollLeft + s.clientWidth > s.scrollWidth - 60; known = mark; draw(d); if (end) s.scrollLeft = s.scrollWidth; }
+  } catch { $('status').textContent = 'Нет связи с сервером экрана. Обучение от этого не зависит.'; }
+  setTimeout(poll, 10000);
+}
+poll();
+</script>
+</html>
